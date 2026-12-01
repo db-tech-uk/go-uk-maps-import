@@ -33,8 +33,8 @@ github.com/db-tech-uk/go-text v1.1.0 h1:zT7ZCsgLTrO1YehECiaM6YdCP3c4+NLRI87KyBSU
 github.com/db-tech-uk/go-text v1.1.0/go.mod h1:e/WSSfk1H2u/5h/n/hc5K1/DxS1uXiV8dTcngyTjBqg=
 github.com/db-tech-uk/go-utils v1.0.1 h1:TPDJQnEyK4LmxL127c9bodc16yhBCOr0IK4u7zm6hZo=
 github.com/db-tech-uk/go-utils v1.0.1/go.mod h1:lODquV5so7JKHXhCESetpnnrlIAjfgmrTVLmjzfYKgQ=
-github.com/db-tech-uk/shapefile v1.0.1 h1:NHTbKeeKrIB6sqxrzhvLpl8HeamC9hqLPfS6lxxCIhU=
-github.com/db-tech-uk/shapefile v1.0.1/go.mod h1:hcNm6pJlWDFvOK4jdPc9c6PNkSFX5xCdfa9+UAHCEDI=
+github.com/db-tech-uk/shapefile v1.0.2 h1:YIJYTnd449Cx/5Gdtd02sK8MREHKqIpVyplyqL6PbJ8=
+github.com/db-tech-uk/shapefile v1.0.2/go.mod h1:Aw95oePoM2xcwv0gmPju7bGV2Wyvn539Qihd7rrraZs=
 github.com/db-tech-uk/uiprogress v1.0.1 h1:azZ9jbuw5gsfx+gtGBzw5WgC2+07yEVqICVNUg36hZk=
 github.com/db-tech-uk/uiprogress v1.0.1/go.mod h1:8ytPLfidCj2pm2CXiRmmHd1nTWeI9s78wVzIx6HuYMo=
 github.com/go-sql-driver/mysql v1.8.1/go.mod h1:wEBSXgmK//2ZFJyE+qWnIsVGmvmEKlqwuVSjsCm7DZg=
