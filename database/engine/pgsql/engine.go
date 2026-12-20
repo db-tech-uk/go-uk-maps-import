@@ -2,6 +2,7 @@ package pgsql
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/db-tech-uk/go-logger/logger"
@@ -167,7 +168,12 @@ func (e PgSQL) GetTableSQL(fullTableName, tableParams string, fields []string) (
 		tableSQL += fmt.Sprintf("%s %s,", f, types.FieldTypes[f])
 	}
 
-	tableSQL += fmt.Sprintf("ogc_geom geometry DEFAULT NULL, UNIQUE (ID, GRIDREF))%v;", tableParams)
+	tableSQL += fmt.Sprintf("ogc_geom geometry(Geometry, %d) NOT NULL, UNIQUE (ID, GRIDREF))%v;", types.SRID, tableParams)
+
+	// GiST index for bounding-box queries; the index is created in the table's
+	// schema, so the name only has to be unique per layer.
+	indexName := strings.ReplaceAll(fullTableName, ".", "_") + "_ogc_geom_gist"
+	tableSQL += fmt.Sprintf(" CREATE INDEX IF NOT EXISTS %s ON %s USING GIST (ogc_geom);", indexName, fullTableName)
 
 	return tableSQL, nil
 }
