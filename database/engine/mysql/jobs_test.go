@@ -12,6 +12,7 @@ import (
 	"go-uk-maps-import/database/types"
 )
 
+//nolint:ireturn // sqlmock.New only hands back the Sqlmock interface
 func newMockMySQL(t *testing.T) (MySQL, sqlmock.Sqlmock) {
 	t.Helper()
 

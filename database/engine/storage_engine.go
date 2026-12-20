@@ -89,6 +89,8 @@ func (c DBConfig) String() string {
 // deref returns the value p points to, or the zero value if p is nil.
 // DBConfig fields are pointers so "not set" can be told apart from "empty";
 // formatting the pointers directly with %v prints addresses, not values.
+//
+//nolint:ireturn // returns the type argument T, not an interface
 func deref[T any](p *T) T {
 	var zero T
 	if p == nil {
