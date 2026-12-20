@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/db-tech-uk/csync/waitgroup"
 	"github.com/db-tech-uk/go-logger/logger"
 	"github.com/db-tech-uk/go-nationalgrid"
 	"github.com/db-tech-uk/go-progress/progress"
@@ -31,52 +30,41 @@ func (j *CreateTablesJob) Setup(jobName string, input interface{}) (*progress.Jo
 }
 
 func (j *CreateTablesJob) Run(job *progress.Job, input interface{}) (interface{}, error) {
-	if e, ok := input.(PgSQL); ok {
-		wg := waitgroup.New()
+	e, ok := input.(PgSQL)
+	if !ok {
+		return struct{}{}, fmt.Errorf("expected PgSQL got %T", input)
+	}
 
-		for _, layerType := range types.MapLayers.Ordered() {
-			fields := types.MapLayers[layerType]
+	for _, layerType := range types.MapLayers.Ordered() {
+		fields := types.MapLayers[layerType]
 
-			for square := range nationalgrid.NationalGridSquares {
-				wg.Add(1)
-
-				c := make(chan error)
-				go func(lt, sq string, f []string) {
-					task, _ := job.GetTask(fmt.Sprintf("%v_%v", lt, sq))
-					task.Start()
-
-					tableName := strings.ToLower(sq)
-					fullTableName := e.GetTableName(fmt.Sprintf("%v.%v", lt, tableName))
-
-					tableSQL, err := e.GetTableSQL(fullTableName, PgSQLTableParams, f)
-					if err != nil {
-						c <- err
-					}
-
-					logger.Log(
-						logger.LVL_DEBUG,
-						fmt.Sprintf("%+v\n", tableSQL),
-					)
-
-					e.GetDB(lt).MustExec(tableSQL)
-
-					task.End()
-					job.UpdateBar()
-					wg.Done()
-
-					c <- nil
-				}(layerType, square, fields)
-
-				err := <-c
-				if err != nil {
-					return struct{}{}, err
-				}
+		for square := range nationalgrid.NationalGridSquares {
+			task, err := job.GetTask(fmt.Sprintf("%v_%v", layerType, square))
+			if err != nil {
+				return struct{}{}, err
 			}
+			task.Start()
+
+			tableName := strings.ToLower(square)
+			fullTableName := e.GetTableName(fmt.Sprintf("%v.%v", layerType, tableName))
+
+			tableSQL, err := e.GetTableSQL(fullTableName, PgSQLTableParams, fields)
+			if err != nil {
+				return struct{}{}, err
+			}
+
+			logger.Log(
+				logger.LVL_DEBUG,
+				fmt.Sprintf("%+v\n", tableSQL),
+			)
+
+			if _, err := e.GetDB(layerType).Exec(tableSQL); err != nil {
+				return struct{}{}, fmt.Errorf("creating table %v: %w", fullTableName, err)
+			}
+
+			task.End()
+			job.UpdateBar()
 		}
-
-		wg.Wait()
-
-		return struct{}{}, nil
 	}
 
 	return struct{}{}, nil

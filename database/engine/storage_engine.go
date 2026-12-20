@@ -86,14 +86,32 @@ func (c DBConfig) String() string {
 	)
 }
 
+// deref returns the value p points to, or the zero value if p is nil.
+// DBConfig fields are pointers so "not set" can be told apart from "empty";
+// formatting the pointers directly with %v prints addresses, not values.
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
+	}
+	return *p
+}
+
+func (c DBConfig) host() string   { return deref(c.Host) }
+func (c DBConfig) port() string   { return deref(c.Port) }
+func (c DBConfig) user() string   { return deref(c.User) }
+func (c DBConfig) pass() string   { return deref(c.Pass) }
+func (c DBConfig) schema() string { return deref(c.Schema) }
+func (c DBConfig) timeout() int   { return deref(c.Timeout) }
+
 func (c DBConfig) DSN() string {
 	return fmt.Sprintf("%v:%v@tcp(%v:%v)/%v?timeout=%vs",
-		c.User,
-		c.Pass,
-		c.Host,
-		c.Port,
-		c.Schema,
-		c.Timeout,
+		c.user(),
+		c.pass(),
+		c.host(),
+		c.port(),
+		c.schema(),
+		c.timeout(),
 	)
 }
 
@@ -254,24 +272,29 @@ func GetLayerType(sqlFileName string) string {
 	return s[0]
 }
 
-func RunSQLFile(config DBConfig, sqlFile string) (string, string, error) {
-	command := "mysql"
-
-	args := []string{
+// mysqlArgs builds the mysql client arguments to run sqlFile against config.
+func mysqlArgs(config DBConfig, sqlFile string) []string {
+	return []string{
 		"--connect-timeout",
 		"10",
-		fmt.Sprintf("-h%v", config.Host),
-		fmt.Sprintf("-P%v", config.Port),
-		fmt.Sprintf("-u%v", config.User),
-		fmt.Sprintf("-p%v", config.Pass),
-		fmt.Sprintf("-D%v", config.Schema),
+		fmt.Sprintf("-h%v", config.host()),
+		fmt.Sprintf("-P%v", config.port()),
+		fmt.Sprintf("-u%v", config.user()),
+		fmt.Sprintf("-p%v", config.pass()),
+		fmt.Sprintf("-D%v", config.schema()),
 		"-e",
 		fmt.Sprintf("source %v", sqlFile),
 	}
+}
+
+func RunSQLFile(config DBConfig, sqlFile string) (string, string, error) {
+	command := "mysql"
+
+	args := mysqlArgs(config, sqlFile)
 
 	// don't write the password to the log
 	logArgs := slices.Clone(args)
-	if i := slices.Index(logArgs, fmt.Sprintf("-p%v", config.Pass)); i >= 0 {
+	if i := slices.Index(logArgs, fmt.Sprintf("-p%v", config.pass())); i >= 0 {
 		logArgs[i] = "-p****"
 	}
 
@@ -286,12 +309,12 @@ func RunSQLFile(config DBConfig, sqlFile string) (string, string, error) {
 func RunSQLFileWithShell(shell string, config DBConfig, sqlFile string) (string, string, error) {
 	const tpl = "mysql --connect-timeout 10 -h%v -P %v -u %v -p%v %v < %v"
 
-	command := fmt.Sprintf(tpl, config.Host, config.Port, config.User, config.Pass, config.Schema, sqlFile)
+	command := fmt.Sprintf(tpl, config.host(), config.port(), config.user(), config.pass(), config.schema(), sqlFile)
 
 	// don't write the password to the log
 	logger.Log(
 		logger.LVL_DEBUG,
-		fmt.Sprintf("Running command: %s", fmt.Sprintf(tpl, config.Host, config.Port, config.User, "****", config.Schema, sqlFile)),
+		fmt.Sprintf("Running command: %s", fmt.Sprintf(tpl, config.host(), config.port(), config.user(), "****", config.schema(), sqlFile)),
 	)
 
 	return osutils.RunShellCommand(shell, command)

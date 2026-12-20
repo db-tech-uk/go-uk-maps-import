@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/db-tech-uk/csync/mutex"
-	"github.com/db-tech-uk/csync/waitgroup"
 	"github.com/db-tech-uk/go-logger/logger"
 	"github.com/db-tech-uk/go-nationalgrid"
 	"github.com/db-tech-uk/go-progress/progress"
@@ -33,66 +32,68 @@ func (j *CreateTablesJob) Setup(jobName string, input interface{}) (*progress.Jo
 }
 
 func (j *CreateTablesJob) Run(job *progress.Job, input interface{}) (interface{}, error) {
-	if e, ok := input.(SQLite); ok {
-		wg := waitgroup.New()
+	e, ok := input.(SQLite)
+	if !ok {
+		return struct{}{}, fmt.Errorf("expected SQLite got %T", input)
+	}
 
-		for _, layerType := range types.MapLayers.Ordered() {
-			fields := types.MapLayers[layerType]
+	for _, layerType := range types.MapLayers.Ordered() {
+		fields := types.MapLayers[layerType]
 
-			for square := range nationalgrid.NationalGridSquares {
-				wg.Add(1)
-
-				c := make(chan error)
-				go func(sq, lt string, f []string) {
-					task, _ := job.GetTask(fmt.Sprintf("%v_%v", lt, sq))
-					task.Start()
-
-					tableName := strings.ToLower(sq)
-					tableSQL, err := e.GetTableSQL(tableName, SQLiteTableParams, f)
-					if err != nil {
-						c <- err
-					}
-
-					logger.Log(
-						logger.LVL_DEBUG,
-						fmt.Sprintf("[%v] %+v\n", layerType, tableSQL),
-					)
-
-					mutex.Lock()
-					e.GetDB(lt).MustExec(tableSQL)
-
-					countQuery := fmt.Sprintf("SELECT COUNT(*) FROM %v", tableName)
-					var numRows int
-					row := e.GetDB(lt).QueryRowContext(context.Background(), countQuery)
-					err = row.Scan(&numRows)
-					if err != nil {
-						panic(err)
-					}
-					logger.Log(
-						logger.LVL_DEBUG,
-						fmt.Sprintf("%v rows for table [%v.%v]\n", numRows, lt, tableName),
-					)
-					mutex.Unlock()
-
-					task.End()
-					job.UpdateBar()
-
-					wg.Done()
-
-					c <- nil
-				}(square, layerType, fields)
-
-				err := <-c
-				if err != nil {
-					return struct{}{}, err
-				}
+		for square := range nationalgrid.NationalGridSquares {
+			task, err := job.GetTask(fmt.Sprintf("%v_%v", layerType, square))
+			if err != nil {
+				return struct{}{}, err
 			}
+			task.Start()
+
+			tableName := strings.ToLower(square)
+
+			tableSQL, err := e.GetTableSQL(tableName, SQLiteTableParams, fields)
+			if err != nil {
+				return struct{}{}, err
+			}
+
+			logger.Log(
+				logger.LVL_DEBUG,
+				fmt.Sprintf("[%v] %+v\n", layerType, tableSQL),
+			)
+
+			numRows, err := createTable(e, layerType, tableName, tableSQL)
+			if err != nil {
+				return struct{}{}, err
+			}
+
+			logger.Log(
+				logger.LVL_DEBUG,
+				fmt.Sprintf("%v rows for table [%v.%v]\n", numRows, layerType, tableName),
+			)
+
+			task.End()
+			job.UpdateBar()
 		}
-
-		wg.Wait()
-
-		return struct{}{}, nil
 	}
 
 	return struct{}{}, nil
+}
+
+// createTable runs tableSQL and returns the table's row count, holding the
+// shared SQLite mutex for the duration.
+func createTable(e SQLite, layerType, tableName, tableSQL string) (int, error) {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	db := e.GetDB(layerType)
+
+	if _, err := db.Exec(tableSQL); err != nil {
+		return 0, fmt.Errorf("creating table %v.%v: %w", layerType, tableName, err)
+	}
+
+	var numRows int
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM %v", tableName)
+	if err := db.QueryRowContext(context.Background(), countQuery).Scan(&numRows); err != nil {
+		return 0, fmt.Errorf("counting rows in %v.%v: %w", layerType, tableName, err)
+	}
+
+	return numRows, nil
 }
