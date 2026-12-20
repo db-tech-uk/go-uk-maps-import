@@ -12,6 +12,7 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/twpayne/go-geos"
 
+	"go-uk-maps-import/database/types"
 	"go-uk-maps-import/sqlwriter"
 )
 
@@ -68,7 +69,7 @@ func importToFile(ctx *geos.Context, r importAction, dbName string) importResult
 				sqlwriter.SQLLine{
 					DBName: dbName,
 					Table:  sqlFileName,
-					Line:   fmt.Sprintf(`(%v, %vST_GeomFromWKB(X'%v')),`, s, fieldValues, hex.EncodeToString(b)),
+					Line:   fmt.Sprintf(`(%v, %v%v),`, s, fieldValues, types.GeomFromWKBSQL(fmt.Sprintf("X'%v'", hex.EncodeToString(b)))),
 				},
 			)
 

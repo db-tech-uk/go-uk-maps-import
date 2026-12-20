@@ -65,7 +65,7 @@ func init() {
 		}
 
 		fieldNames += fmt.Sprintf("%v", "ogc_geom")
-		placeHolders += fmt.Sprintf("ST_GeomFromWKB(:%v)", "ogc_geom")
+		placeHolders += types.GeomFromWKBSQL(":ogc_geom")
 
 		dbFieldsMap[layerType] = fieldName{
 			fieldNames,

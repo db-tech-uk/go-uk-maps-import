@@ -167,7 +167,11 @@ func (e MySQL) GetTableSQL(fullTableName, tableParams string, fields []string) (
 		tableSQL += fmt.Sprintf("`%s` %s,", f, types.FieldTypes[f])
 	}
 
-	tableSQL += fmt.Sprintf("`ogc_geom` geometry DEFAULT NULL, PRIMARY KEY (`ID`, `GRIDREF`))%v;", tableParams)
+	// NOT NULL + SRID are both required for MySQL to use the SPATIAL index;
+	// inserts must tag geometries with the same SRID (see types.GeomFromWKBSQL).
+	tableSQL += fmt.Sprintf("`ogc_geom` geometry NOT NULL SRID %d, "+
+		"PRIMARY KEY (`ID`, `GRIDREF`), "+
+		"SPATIAL INDEX `ogc_geom_sidx` (`ogc_geom`))%v;", types.SRID, tableParams)
 
 	return tableSQL, nil
 }
