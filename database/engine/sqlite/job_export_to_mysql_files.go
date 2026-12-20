@@ -138,7 +138,7 @@ func (j *ExportToMySQLFilesJob) Run(job *progress.Job, input interface{}) (inter
 							sqlwriter.SQLLine{
 								DBName: layerType,
 								Table:  sqlFileName,
-								Line:   fmt.Sprintf(`(%vST_GeomFromWKB(X'%v')),`, fieldValues, hex.EncodeToString(ogc_geom)),
+								Line:   fmt.Sprintf(`(%v%v),`, fieldValues, types.GeomFromWKBSQL(fmt.Sprintf("X'%v'", hex.EncodeToString(ogc_geom)))),
 							},
 						)
 					}
