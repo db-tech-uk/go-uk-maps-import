@@ -104,6 +104,7 @@ linters:
             - $all
           allow:
             - $gostd
+            - go-uk-maps-import # this module's own packages
             - github.com/db-tech-uk
             - github.com/DATA-DOG/go-sqlmock
             - github.com/go-sql-driver/mysql
