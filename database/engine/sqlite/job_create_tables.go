@@ -85,7 +85,7 @@ func createTable(e SQLite, layerType, tableName, tableSQL string) (int, error) {
 
 	db := e.GetDB(layerType)
 
-	if _, err := db.Exec(tableSQL); err != nil {
+	if _, err := db.ExecContext(context.Background(), tableSQL); err != nil {
 		return 0, fmt.Errorf("creating table %v.%v: %w", layerType, tableName, err)
 	}
 
