@@ -14,7 +14,9 @@ import (
 	"go-uk-maps-import/importer"
 )
 
-var defaultMySQLPort = "3306"
+// defaultMySQLPort is the port of the MySQL instance kept for the map data
+// (10.0.105.2:3308), apart from the shared instance on 3307.
+var defaultMySQLPort = "3308"
 
 type MySQLDetails struct {
 	DriverInstalled bool
