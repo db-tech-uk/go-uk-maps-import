@@ -8,7 +8,7 @@ require (
 	github.com/db-tech-uk/datastore v1.1.2
 	github.com/db-tech-uk/go-diskbench v1.0.1
 	github.com/db-tech-uk/go-logger v1.0.0
-	github.com/db-tech-uk/go-nationalgrid v1.0.1
+	github.com/db-tech-uk/go-nationalgrid v1.0.2
 	github.com/db-tech-uk/go-progress v1.0.1
 	github.com/db-tech-uk/go-shpconvert v1.0.2
 	github.com/db-tech-uk/go-sqlbench v1.0.1
