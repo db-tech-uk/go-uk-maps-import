@@ -16,8 +16,8 @@ go build go-uk-maps-import.go
 ### Examples
 
 ```
-./go-uk-maps-import -v -dbengine mysql -dbport 3307 -download
-./go-uk-maps-import -v -dbengine mysql -dbport 3307 -countsonly
+./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download
+./go-uk-maps-import -v -dbengine mysql -dbport 3308 -countsonly
 ```
 
 ### OSData Copyright
