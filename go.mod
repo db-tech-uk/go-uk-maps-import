@@ -10,7 +10,7 @@ require (
 	github.com/db-tech-uk/go-logger v1.0.0
 	github.com/db-tech-uk/go-nationalgrid v1.0.1
 	github.com/db-tech-uk/go-progress v1.0.1
-	github.com/db-tech-uk/go-shpconvert v1.0.1
+	github.com/db-tech-uk/go-shpconvert v1.0.2
 	github.com/db-tech-uk/go-sqlbench v1.0.1
 	github.com/db-tech-uk/go-utils v1.0.1
 	github.com/db-tech-uk/shapefile v1.0.2
@@ -27,9 +27,9 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/db-tech-uk/go-draw v1.0.1 // indirect
-	github.com/db-tech-uk/go-geos-draw v1.0.1 // indirect
-	github.com/db-tech-uk/go-text v1.1.0 // indirect
+	github.com/db-tech-uk/go-draw v1.1.0 // indirect
+	github.com/db-tech-uk/go-geos-draw v1.0.3 // indirect
+	github.com/db-tech-uk/go-text v1.1.2 // indirect
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 // indirect
 	github.com/gosuri/uilive v0.0.4 // indirect
 	github.com/llgcode/draw2d v0.0.0-20260422081035-c4331ac66734 // indirect
