@@ -44,3 +44,13 @@ var MapLayers = LayerTypes{
 	"tidal_water":                   {"ID", "GRIDREF", "FEATCODE"},
 	"woodland":                      {"ID", "GRIDREF", "FEATCODE"},
 }
+
+// Active is the layers the database engines create, clear down and count: the
+// layers of the products being worked on. It is District's layers unless
+// SetActive is called.
+var Active = MapLayers
+
+// SetActive sets the layers the database engines work on.
+func SetActive(layers LayerTypes) {
+	Active = layers
+}

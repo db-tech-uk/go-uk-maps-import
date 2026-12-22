@@ -52,26 +52,26 @@ func (m fieldName) String() string {
 	return fmt.Sprintf("\n\tfieldNames:%v\n\tplaceHolders:%v\n", m.fieldNames, m.placeHolders)
 }
 
-var dbFieldsMap = make(map[string]fieldName)
-
-func init() {
-	for layerType, allFieldNames := range types.MapLayers {
-		var fieldNames string
-		var placeHolders string
-
-		for _, field := range allFieldNames {
-			fieldNames += fmt.Sprintf("%v, ", field)
-			placeHolders += fmt.Sprintf(":%v, ", field)
-		}
-
-		fieldNames += fmt.Sprintf("%v", "ogc_geom")
-		placeHolders += types.GeomFromWKBSQL(":ogc_geom")
-
-		dbFieldsMap[layerType] = fieldName{
-			fieldNames,
-			placeHolders,
-		}
+// fieldsFor is a layer's column names and their named placeholders, for
+// inserts, from the active layers (types.Active).
+func fieldsFor(layerType string) (fieldName, bool) {
+	allFieldNames, ok := types.Active[layerType]
+	if !ok {
+		return fieldName{}, false
 	}
+
+	var fieldNames string
+	var placeHolders string
+
+	for _, field := range allFieldNames {
+		fieldNames += fmt.Sprintf("%v, ", field)
+		placeHolders += fmt.Sprintf(":%v, ", field)
+	}
+
+	fieldNames += fmt.Sprintf("%v", "ogc_geom")
+	placeHolders += types.GeomFromWKBSQL(":ogc_geom")
+
+	return fieldName{fieldNames, placeHolders}, true
 }
 
 func doImportShapefile(config Config, shapeFile, sfShortName string) (int, map[string]int, time.Duration, error) {

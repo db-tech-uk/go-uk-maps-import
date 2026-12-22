@@ -95,7 +95,7 @@ func (e MySQL) Cleardown() error {
 	funcName := "mysql.Cleardown"
 	jobName := "Cleardown MySQL Database"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Cleardown Job
 	var job progress.ProgressJob = &ClearDownJob{}
@@ -123,7 +123,7 @@ func (e MySQL) CreateDatabases() error {
 	funcName := "mysql.CreateDatabases"
 	jobName := "Creating MySQL Databases"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Create Databases Job
 	var job progress.ProgressJob = &CreateDatabasesJob{}
@@ -135,7 +135,7 @@ func (e MySQL) CreateTables() error {
 	funcName := "mysql.CreateTables"
 	jobName := "Creating MySQL Tables"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Create Tables Job
 	var job progress.ProgressJob = &CreateTablesJob{}

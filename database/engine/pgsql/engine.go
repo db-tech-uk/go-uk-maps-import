@@ -96,7 +96,7 @@ func (e PgSQL) Cleardown() error {
 	funcName := "pgsql.Cleardown"
 	jobName := "Cleardown PgSQL Database"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Cleardown Job
 	var job progress.ProgressJob = &ClearDownJob{}
@@ -124,7 +124,7 @@ func (e PgSQL) CreateDatabases() error {
 	funcName := "pgsql.CreateDatabases"
 	jobName := "Creating PgSQL Databases"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Create Databases Job
 	var job progress.ProgressJob = &CreateDatabasesJob{}
@@ -136,7 +136,7 @@ func (e PgSQL) CreateTables() error {
 	funcName := "pgsql.CreateTables"
 	jobName := "Creating PgSQL Tables"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Create Tables Job
 	var job progress.ProgressJob = &CreateTablesJob{}

@@ -240,21 +240,22 @@ func checkConfig(appConfig *AppConfig) (ConfigCheckResults, error) {
 
 	//// Importer Config
 
-	// Datafolder Exists
-	if fileutils.FolderExists(importerConfig.DataFolder) {
-		results.Info = append(results.Info, "Datafolder Exists")
-	} else {
-		results.Errors = append(results.Errors, "Datafolder Does Not Exist")
-	}
+	// District's shapefiles, when District is imported
+	if importerConfig.District {
+		if fileutils.FolderExists(importerConfig.DataFolder) {
+			results.Info = append(results.Info, "Datafolder Exists")
+		} else {
+			results.Errors = append(results.Errors, "Datafolder Does Not Exist")
+		}
 
-	// Shapefiles Exist?
-	var shapeFiles []string
-	shapeFiles, err = fileutils.Find(importerConfig.DataFolder, ".shp")
-	if err != nil {
-		return ConfigCheckResults{}, fmt.Errorf("%v: %v", funcName, err.Error())
-	}
-	if len(shapeFiles) == 0 {
-		results.Warnings = append(results.Warnings, "No shapefiles exist in the datafolder")
+		var shapeFiles []string
+		shapeFiles, err = fileutils.Find(importerConfig.DataFolder, ".shp")
+		if err != nil {
+			return ConfigCheckResults{}, fmt.Errorf("%v: %v", funcName, err.Error())
+		}
+		if len(shapeFiles) == 0 {
+			results.Warnings = append(results.Warnings, "No shapefiles exist in the datafolder")
+		}
 	}
 
 	// If Usefiles is Selected

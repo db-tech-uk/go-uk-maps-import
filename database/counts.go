@@ -46,7 +46,7 @@ func GetTableCounts(s engine.StorageEngine) (TableCountsResult, error) {
 
 	start := time.Now()
 	var took time.Duration
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	logger.Log(
 		logger.LVL_APP,

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/db-tech-uk/go-logger/logger"
@@ -14,9 +17,11 @@ import (
 	"go-uk-maps-import/autoconfig"
 	"go-uk-maps-import/database"
 	"go-uk-maps-import/database/engine"
+	"go-uk-maps-import/database/types"
 	"go-uk-maps-import/filelogger"
 	"go-uk-maps-import/importer"
 	"go-uk-maps-import/osdata"
+	"go-uk-maps-import/products"
 )
 
 var (
@@ -33,6 +38,10 @@ var (
 	lowmemory   bool   = false
 	countsonly  bool   = false
 	dryrun      bool   = false
+
+	productList  string = ""
+	productsRoot string = "./resources/mapdata-source-files"
+	rasterFolder string = "./resources/mapdata-source-files/raster"
 
 	dbengine  *string
 	dbhost    *string
@@ -109,6 +118,10 @@ func main() {
 	// Exit before running the import?
 	flag.BoolVar(&dryrun, "dryrun", dryrun, "exit the app before running the import?")
 
+	// Products
+	flag.StringVar(&productList, "products", productList, "the products to work on, comma-separated: "+strings.Join(products.IDs(), ", ")+" (default district)")
+	flag.StringVar(&rasterFolder, "rasterfolder", rasterFolder, "the folder raster products are unpacked into, a folder per product")
+
 	// Database
 	flag.StringVar(&dbe, "dbengine", dbe, "the database engine mysql/postgres/sqlite")
 	flag.StringVar(&dbh, "dbhost", dbh, "the database host")
@@ -119,6 +132,36 @@ func main() {
 	flag.IntVar(&dbo, "dbtimeout", dbo, "the database dbtimeout")
 
 	flag.Parse()
+
+	// Products, checked before anything changes
+	chosen, err := products.Parse(productList)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "-products: %v\n", err)
+		os.Exit(2)
+	}
+
+	var vectors []products.Product
+
+	others := []products.Product{}
+	folders := map[string]string{}
+
+	for _, p := range chosen {
+		if p.Kind != products.Vector {
+			continue
+		}
+
+		vectors = append(vectors, p)
+
+		if p.ID != products.District {
+			others = append(others, p)
+			folders[p.ID] = filepath.Join(productsRoot, p.ID)
+		}
+	}
+
+	importDistrict := products.Has(chosen, products.District)
+
+	// the database engines create, clear and count these layers alone
+	types.SetActive(products.LayerTypes(vectors))
 
 	if isFlagPassed("dbengine") {
 		dbengine = &dbe
@@ -162,7 +205,7 @@ func main() {
 	timingsLog := getLogFileName(timingsLog)
 
 	// Clear logs
-	err := clearLogs()
+	err = clearLogs()
 	if err != nil {
 		logger.Log(
 			logger.LVL_FATAL,
@@ -194,8 +237,7 @@ func main() {
 
 	// Download Ordnance Survey Data
 	if download {
-		err := osdata.DownloadVectorMapDistrict()
-		if err != nil {
+		if err := downloadProducts(chosen); err != nil {
 			logger.Log(
 				logger.LVL_FATAL,
 				fmt.Sprintf("%v: Error downloading osdata: %v", funcName, err.Error()),
@@ -204,13 +246,29 @@ func main() {
 		}
 	}
 
-	shapefilesToImport, err := importer.GetAllShapefiles(datafolder)
-	if err != nil {
-		logger.Log(
-			logger.LVL_FATAL,
-			err.Error(),
-		)
-		bailOut(1)
+	for _, p := range chosen {
+		if p.Kind == products.Raster && !download {
+			logger.Log(logger.LVL_WARN, fmt.Sprintf("%v is a raster product, placed on disk by -download, not imported", p.ID))
+		}
+	}
+
+	// raster products alone need no database
+	if len(vectors) == 0 {
+		bailOut(0)
+	}
+
+	var shapefilesToImport []string
+
+	importDistrict = importDistrict && !countsonly
+	if importDistrict {
+		shapefilesToImport, err = importer.GetAllShapefiles(datafolder)
+		if err != nil {
+			logger.Log(
+				logger.LVL_FATAL,
+				err.Error(),
+			)
+			bailOut(1)
+		}
 	}
 
 	// Base App Config
@@ -220,17 +278,20 @@ func main() {
 		ChecksumLogFile: checksumLog,
 		TimingsLogFile:  timingsLog,
 		ImporterConfig: importer.Config{
-			DataFolder:    datafolder,
-			ShapeFiles:    shapefilesToImport,
-			NumShapeFiles: len(shapefilesToImport),
-			Download:      download,
-			Concurrent:    concurrent,
-			Unlimited:     unlimited,
-			SkipInserts:   skipinserts,
-			UseFiles:      usefiles,
-			LowMemory:     lowmemory,
-			TimingsLog:    timingsLogFile,
-			ChecksumLog:   checksumLogFile,
+			DataFolder:     datafolder,
+			ShapeFiles:     shapefilesToImport,
+			NumShapeFiles:  len(shapefilesToImport),
+			Download:       download,
+			Concurrent:     concurrent,
+			Unlimited:      unlimited,
+			SkipInserts:    skipinserts,
+			UseFiles:       usefiles,
+			LowMemory:      lowmemory,
+			TimingsLog:     timingsLogFile,
+			ChecksumLog:    checksumLogFile,
+			District:       importDistrict,
+			Products:       others,
+			ProductFolders: folders,
 			DB: engine.SEConfig{
 				Engine: dbengine,
 				DBConfig: engine.DBConfig{
@@ -306,24 +367,29 @@ func main() {
 	// Action
 	switch {
 	case appConfig.ImporterConfig.DB.CountsOnly:
-		tableCounts, err := database.GetTableCounts(appConfig.ImporterConfig.DB.StorageEngine)
-		if err != nil {
+		// rows per product, counting each product's layers alone
+		for _, p := range vectors {
+			types.SetActive(products.LayerTypes([]products.Product{p}))
+
+			tableCounts, err := database.GetTableCounts(appConfig.ImporterConfig.DB.StorageEngine)
+			if err != nil {
+				logger.Log(
+					logger.LVL_FATAL,
+					fmt.Sprintf("%v: Error counting rows: %v", funcName, err.Error()),
+				)
+				bailOut(1)
+			}
+
 			logger.Log(
-				logger.LVL_FATAL,
-				fmt.Sprintf("%v: Error running import: %v", funcName, err.Error()),
+				logger.LVL_APP,
+				fmt.Sprintf("%v: %v rows in database\n", p.ID, tableCounts.TotalRows),
 			)
-			bailOut(1)
+
+			logger.Log(
+				logger.LVL_DEBUG,
+				fmt.Sprintf("TableCounts: %v\n", tableCounts.TableCounts),
+			)
 		}
-
-		logger.Log(
-			logger.LVL_APP,
-			fmt.Sprintf("%v rows in database\n", tableCounts.TotalRows),
-		)
-
-		logger.Log(
-			logger.LVL_DEBUG,
-			fmt.Sprintf("TableCounts: %v\n", tableCounts.TableCounts),
-		)
 
 	case !appConfig.DryRun:
 		err := importer.Run(start, appConfig.ImporterConfig)
@@ -449,4 +515,28 @@ func clearLogs() error {
 
 func getLogFileName(name string) string {
 	return fmt.Sprintf("%v/%v", logFolder, name)
+}
+
+// downloadProducts downloads and unpacks each product: District as it always
+// has been, vector products into a folder each under productsRoot, and raster
+// products' sheets into a folder each under rasterFolder.
+func downloadProducts(chosen []products.Product) error {
+	for _, p := range chosen {
+		var err error
+
+		switch {
+		case p.ID == products.District:
+			err = osdata.DownloadVectorMapDistrict()
+		case p.Kind == products.Raster:
+			err = osdata.DownloadProduct(context.Background(), p, filepath.Join(productsRoot, "zip", p.ID), filepath.Join(rasterFolder, p.ID))
+		default:
+			err = osdata.DownloadProduct(context.Background(), p, filepath.Join(productsRoot, "zip", p.ID), filepath.Join(productsRoot, p.ID))
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
