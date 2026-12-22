@@ -18,8 +18,7 @@ func TestParse(t *testing.T) {
 		{"  ", []string{District}},
 		{"boundaryline,openrivers", []string{BoundaryLine, OpenRivers}},
 		{"OpenRivers, district", []string{OpenRivers, District}},
-		{"raster-250k,raster-250k", []string{Raster250k}},
-		{"district-raster", []string{DistrictRaster}},
+		{"openrivers,openrivers", []string{OpenRivers}},
 	}
 
 	for _, tt := range tests {
@@ -132,15 +131,6 @@ func TestOpenRivers(t *testing.T) {
 	for _, f := range []string{"FORM", "FICTITIOUS", "NAME1"} {
 		if !contains(p.Layers[0].Fields, f) {
 			t.Errorf("watercourse_link lacks %s", f)
-		}
-	}
-}
-
-func TestRastersHaveNoLayers(t *testing.T) {
-	for _, id := range []string{DistrictRaster, Raster250k} {
-		p, _ := Get(id)
-		if p.Kind != Raster || len(p.Layers) != 0 {
-			t.Errorf("%s: kind %v with %d layers, want a raster with none", id, p.Kind, len(p.Layers))
 		}
 	}
 }

@@ -3,7 +3,6 @@ package osdata
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"crypto/md5" //nolint:gosec // as the code under test
 	"encoding/hex"
 	"encoding/json"
@@ -160,7 +159,7 @@ func TestListDownloads(t *testing.T) {
 }
 
 func vectorProduct() products.Product {
-	return products.Product{ID: "test", Kind: products.Vector,
+	return products.Product{ID: "test",
 		Download: products.Download{Product: "Test", Format: "ESRI® Shapefile", Area: "GB"}}
 }
 
@@ -224,42 +223,6 @@ func TestDownloadChecksumMismatch(t *testing.T) {
 	}
 }
 
-func TestDownloadRasterSheets(t *testing.T) {
-	archive := zipOf(t, map[string]string{
-		"OS VectorMap District (Full Colour Raster) SD/data/SD08.tif":  "sheet 08",
-		"OS VectorMap District (Full Colour Raster) SD/data/SD09.TIF":  "sheet 09",
-		"OS VectorMap District (Full Colour Raster) SD/doc/legend.tif": "a legend",
-		"OS VectorMap District (Full Colour Raster) SD/readme.txt":     "readme",
-	})
-
-	f := &fakeOS{files: testList, archives: map[string][]byte{"sd_full.zip": archive}}
-	f.serve(t)
-
-	dir := t.TempDir()
-	dest := filepath.Join(dir, "district-raster")
-
-	p := products.Product{ID: "district-raster", Kind: products.Raster,
-		Download: products.Download{Product: "Test", Format: "GeoTIFF", Subformat: "Full Colour"}}
-
-	if err := DownloadProduct(context.Background(), p, filepath.Join(dir, "zip"), dest); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := filepath.Glob(filepath.Join(dest, "*"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for i := range got {
-		got[i] = filepath.Base(got[i])
-	}
-
-	// the sheets alone, each straight in the folder
-	if strings.Join(got, ",") != "SD08.tif,SD09.TIF" {
-		t.Errorf("unpacked %v, want the two sheets alone", got)
-	}
-}
-
 func TestUnpackRejectsEscapingPaths(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "bad.zip")
@@ -268,7 +231,7 @@ func TestUnpackRejectsEscapingPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := unpack(archive, filepath.Join(dir, "out"), false); !errors.Is(err, errUnsafePath) {
+	if err := unpack(archive, filepath.Join(dir, "out")); !errors.Is(err, errUnsafePath) {
 		t.Fatalf("error %v, want errUnsafePath", err)
 	}
 
