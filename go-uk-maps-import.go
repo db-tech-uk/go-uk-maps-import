@@ -41,7 +41,6 @@ var (
 
 	productList  string = ""
 	productsRoot string = "./resources/mapdata-source-files"
-	rasterFolder string = "./resources/mapdata-source-files/raster"
 
 	dbengine  *string
 	dbhost    *string
@@ -120,7 +119,6 @@ func main() {
 
 	// Products
 	flag.StringVar(&productList, "products", productList, "the products to work on, comma-separated: "+strings.Join(products.IDs(), ", ")+" (default district)")
-	flag.StringVar(&rasterFolder, "rasterfolder", rasterFolder, "the folder raster products are unpacked into, a folder per product")
 
 	// Database
 	flag.StringVar(&dbe, "dbengine", dbe, "the database engine mysql/postgres/sqlite")
@@ -140,18 +138,10 @@ func main() {
 		os.Exit(2)
 	}
 
-	var vectors []products.Product
-
 	others := []products.Product{}
 	folders := map[string]string{}
 
 	for _, p := range chosen {
-		if p.Kind != products.Vector {
-			continue
-		}
-
-		vectors = append(vectors, p)
-
 		if p.ID != products.District {
 			others = append(others, p)
 			folders[p.ID] = filepath.Join(productsRoot, p.ID)
@@ -161,7 +151,7 @@ func main() {
 	importDistrict := products.Has(chosen, products.District)
 
 	// the database engines create, clear and count these layers alone
-	types.SetActive(products.LayerTypes(vectors))
+	types.SetActive(products.LayerTypes(chosen))
 
 	if isFlagPassed("dbengine") {
 		dbengine = &dbe
@@ -244,17 +234,6 @@ func main() {
 			)
 			bailOut(1)
 		}
-	}
-
-	for _, p := range chosen {
-		if p.Kind == products.Raster && !download {
-			logger.Log(logger.LVL_WARN, fmt.Sprintf("%v is a raster product, placed on disk by -download, not imported", p.ID))
-		}
-	}
-
-	// raster products alone need no database
-	if len(vectors) == 0 {
-		bailOut(0)
 	}
 
 	var shapefilesToImport []string
@@ -368,7 +347,7 @@ func main() {
 	switch {
 	case appConfig.ImporterConfig.DB.CountsOnly:
 		// rows per product, counting each product's layers alone
-		for _, p := range vectors {
+		for _, p := range chosen {
 			types.SetActive(products.LayerTypes([]products.Product{p}))
 
 			tableCounts, err := database.GetTableCounts(appConfig.ImporterConfig.DB.StorageEngine)
@@ -518,18 +497,14 @@ func getLogFileName(name string) string {
 }
 
 // downloadProducts downloads and unpacks each product: District as it always
-// has been, vector products into a folder each under productsRoot, and raster
-// products' sheets into a folder each under rasterFolder.
+// has been, and the others into a folder each under productsRoot.
 func downloadProducts(chosen []products.Product) error {
 	for _, p := range chosen {
 		var err error
 
-		switch {
-		case p.ID == products.District:
+		if p.ID == products.District {
 			err = osdata.DownloadVectorMapDistrict()
-		case p.Kind == products.Raster:
-			err = osdata.DownloadProduct(context.Background(), p, filepath.Join(productsRoot, "zip", p.ID), filepath.Join(rasterFolder, p.ID))
-		default:
+		} else {
 			err = osdata.DownloadProduct(context.Background(), p, filepath.Join(productsRoot, "zip", p.ID), filepath.Join(productsRoot, p.ID))
 		}
 

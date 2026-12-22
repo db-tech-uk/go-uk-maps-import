@@ -94,9 +94,8 @@ func ListDownloads(ctx context.Context, d products.Download) ([]File, error) {
 }
 
 // DownloadProduct fetches a product's downloads into zipFolder, skipping any
-// already there with the right checksum, and unpacks them into destFolder:
-// all of a vector product's files, keeping their paths, or a raster
-// product's GeoTIFF sheets.
+// already there with the right checksum, and unpacks them into destFolder,
+// keeping their paths.
 func DownloadProduct(ctx context.Context, p products.Product, zipFolder, destFolder string) error {
 	files, err := ListDownloads(ctx, p.Download)
 	if err != nil {
@@ -116,7 +115,7 @@ func DownloadProduct(ctx context.Context, p products.Product, zipFolder, destFol
 			return fmt.Errorf("%v: %w", p.ID, err)
 		}
 
-		if err := unpack(archive, destFolder, p.Kind == products.Raster); err != nil {
+		if err := unpack(archive, destFolder); err != nil {
 			return fmt.Errorf("%v: unpacking %v: %w", p.ID, f.FileName, err)
 		}
 	}
@@ -191,9 +190,8 @@ func fileMD5(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// unpack extracts an archive into dest: every file, keeping its path, or with
-// sheets, only GeoTIFFs, each directly in dest.
-func unpack(archive, dest string, sheets bool) error {
+// unpack extracts every file of an archive into dest, keeping its path.
+func unpack(archive, dest string) error {
 	z, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
@@ -212,15 +210,6 @@ func unpack(archive, dest string, sheets bool) error {
 		}
 
 		name := filepath.FromSlash(f.Name)
-
-		if sheets {
-			ext := strings.ToLower(filepath.Ext(name))
-			if (ext != ".tif" && ext != ".tiff") || !strings.Contains(strings.ToLower(f.Name), "/data/") {
-				continue // legends and other documents
-			}
-
-			name = filepath.Base(name)
-		}
 
 		target := filepath.Join(dest, name)
 		if rel, err := filepath.Rel(dest, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

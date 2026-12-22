@@ -1,6 +1,5 @@
 // Package products defines the OS OpenData products the importer handles: how
-// each is downloaded, and, for vector products, which layers it has and how
-// they are stored.
+// each is downloaded, which layers it has and how they are stored.
 package products
 
 import (
@@ -10,17 +9,6 @@ import (
 	"strings"
 
 	"go-uk-maps-import/database/types"
-)
-
-// Kind is whether a product is loaded into the database or placed on disk.
-type Kind int
-
-const (
-	// Vector products are imported into the database.
-	Vector Kind = iota
-	// Raster products are GeoTIFF sheets placed in a folder for the tile
-	// server, not imported.
-	Raster
 )
 
 // Storage is how a vector layer's features are stored. Every layer has a
@@ -83,25 +71,22 @@ type Download struct {
 	Area string
 }
 
-// Product is an OS OpenData product.
+// Product is an OS OpenData product, imported into the database.
 type Product struct {
 	ID       string
 	Name     string
-	Kind     Kind
 	Download Download
 
-	// Layers are a vector product's layers. District's are its existing
-	// layers (types.MapLayers), imported as before.
+	// Layers are the product's layers. District's are its existing layers
+	// (types.MapLayers), imported as before.
 	Layers []Layer
 }
 
 // The products, by id.
 const (
-	District       = "district"
-	BoundaryLine   = "boundaryline"
-	OpenRivers     = "openrivers"
-	DistrictRaster = "district-raster"
-	Raster250k     = "raster-250k"
+	District     = "district"
+	BoundaryLine = "boundaryline"
+	OpenRivers   = "openrivers"
 )
 
 // Download formats and source fields named more than once.
@@ -119,17 +104,17 @@ var Default = []string{District}
 
 var all = map[string]Product{
 	District: {
-		ID: District, Name: "OS VectorMap District", Kind: Vector,
+		ID: District, Name: "OS VectorMap District",
 		Download: Download{Product: "VectorMapDistrict", Format: formatShapefile},
 		Layers:   districtLayers(),
 	},
 	BoundaryLine: {
-		ID: BoundaryLine, Name: "OS Boundary-Line", Kind: Vector,
+		ID: BoundaryLine, Name: "OS Boundary-Line",
 		Download: Download{Product: "BoundaryLine", Format: formatShapefile, Area: "GB"},
 		Layers:   boundaryLineLayers(),
 	},
 	OpenRivers: {
-		ID: OpenRivers, Name: "OS Open Rivers", Kind: Vector,
+		ID: OpenRivers, Name: "OS Open Rivers",
 		Download: Download{Product: "OpenRivers", Format: formatShapefile, Area: "GB"},
 		Layers: []Layer{{
 			Name:    OpenRivers + "_watercourse_link",
@@ -139,14 +124,6 @@ var all = map[string]Product{
 			IDField: "identifier",
 			Storage: Whole,
 		}},
-	},
-	DistrictRaster: {
-		ID: DistrictRaster, Name: "OS VectorMap District raster", Kind: Raster,
-		Download: Download{Product: "VectorMapDistrict", Format: "GeoTIFF", Subformat: "Full Colour"},
-	},
-	Raster250k: {
-		ID: Raster250k, Name: "OS 1:250 000 Scale Colour Raster", Kind: Raster,
-		Download: Download{Product: "250kScaleColourRaster", Format: "TIFF-LZW", Area: "GB"},
 	},
 }
 
@@ -265,7 +242,7 @@ func Get(id string) (Product, bool) {
 	return p, ok
 }
 
-// LayerTypes is the products' vector layers and their columns, as the
+// LayerTypes is the products' layers and their columns, as the
 // database engines create, clear and count them.
 func LayerTypes(ps []Product) types.LayerTypes {
 	lt := types.LayerTypes{}
