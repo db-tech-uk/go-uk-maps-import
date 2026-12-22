@@ -11,6 +11,7 @@ import (
 	"go-uk-maps-import/database/engine"
 	"go-uk-maps-import/database/engine/mysql"
 	"go-uk-maps-import/database/engine/sqlite"
+	"go-uk-maps-import/products"
 	"go-uk-maps-import/rates"
 	"go-uk-maps-import/sqlwriter"
 )
@@ -24,10 +25,28 @@ func Run(start time.Time, config Config) error {
 		sqlwriter.Start()
 	}
 
-	// Do the import
-	rateInfo, err := doImport(config)
-	if err != nil {
-		return fmt.Errorf("%v %v", funcName, err.Error())
+	// Do the import: District from its shapefiles, then the other products
+	var rateInfo []rates.RateInfo
+
+	var err error
+
+	// District is imported from the shapefiles given, as Run always has
+	district := len(config.ShapeFiles) > 0
+
+	if district {
+		rateInfo, err = doImport(config)
+		if err != nil {
+			return fmt.Errorf("%v %v", funcName, err.Error())
+		}
+	}
+
+	for _, p := range config.Products {
+		info, err := ImportProduct(config, p, config.ProductFolders[p.ID])
+		if err != nil {
+			return fmt.Errorf("%v %v", funcName, err.Error())
+		}
+
+		logProduct(p, info)
 	}
 
 	switch se := config.DB.StorageEngine.(type) {
@@ -134,6 +153,12 @@ func Run(start time.Time, config Config) error {
 		}
 	}
 
+	if !district {
+		logger.Log(logger.LVL_APP, fmt.Sprintf("Import took %v", timeutils.Took(importStart)))
+
+		return nil
+	}
+
 	// Count the number of records processed
 	rates.LogRecordsProcessed(config.TimingsLog, rateInfo)
 
@@ -161,4 +186,18 @@ func Run(start time.Time, config Config) error {
 	)
 
 	return nil
+}
+
+// logProduct logs a product's records read and rows stored.
+func logProduct(p products.Product, info []rates.RateInfo) {
+	records, rows := 0, 0
+
+	for _, ri := range info {
+		records += ri.Records
+		for _, n := range ri.Rows {
+			rows += n
+		}
+	}
+
+	logger.Log(logger.LVL_APP, fmt.Sprintf("Imported %v: %d layers, %d records as %d rows", p.Name, len(info), records, rows))
 }

@@ -15,4 +15,15 @@ var FieldTypes = map[string]string{
 	"DRAWLEVEL":  "varchar(10) DEFAULT NULL",
 	"OVERRIDE":   "varchar(10) DEFAULT NULL",
 	"HEIGHT":     "varchar(10) DEFAULT NULL",
+
+	// Boundary-Line
+	"NAME":       "varchar(100) DEFAULT NULL",
+	"DESCRIPTIO": "varchar(50) DEFAULT NULL",
+	"AREA_CODE":  "varchar(3) DEFAULT NULL",
+	"CODE":       "varchar(10) DEFAULT NULL",
+
+	// Open Rivers
+	"NAME1":      "varchar(250) DEFAULT NULL",
+	"FORM":       "varchar(50) DEFAULT NULL",
+	"FICTITIOUS": "varchar(5) DEFAULT NULL",
 }

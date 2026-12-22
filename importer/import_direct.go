@@ -99,9 +99,9 @@ func runInserts(se engine.StorageEngine, batchInsertsKey string) {
 		var dbName = getDBName(key)
 		tableName := se.GetTableName(key)
 
-		fieldsMap, exists := dbFieldsMap[dbName]
+		fieldsMap, exists := fieldsFor(dbName)
 		if !exists {
-			err := fmt.Errorf("dbFieldsMap does not exits %v", dbName)
+			err := fmt.Errorf("no active layer %v", dbName)
 			panic(err)
 		}
 
@@ -128,7 +128,7 @@ func runInserts(se engine.StorageEngine, batchInsertsKey string) {
 
 		_, err := se.GetDB(dbName).NamedExec(query, inserts)
 		if err != nil {
-			msg := fmt.Sprintf("[%v.%v]:\n%v\n\n %+v\n\n (%+v)\n\n %+v\n\n", dbName, tableName, err.Error(), query, inserts, dbFieldsMap)
+			msg := fmt.Sprintf("[%v.%v]:\n%v\n\n %+v\n\n (%+v)\n\n %+v\n\n", dbName, tableName, err.Error(), query, inserts, fieldsMap)
 			logger.Log(
 				logger.LVL_FATAL,
 				err.Error(),

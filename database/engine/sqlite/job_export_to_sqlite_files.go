@@ -18,8 +18,8 @@ import (
 type ExportToSQLiteFilesJob struct{}
 
 func (j *ExportToSQLiteFilesJob) Setup(jobName string, input interface{}) (*progress.Job, error) {
-	var tasks = make([]*progress.Task, len(types.MapLayers))
-	for i, layerType := range types.MapLayers.Ordered() {
+	var tasks = make([]*progress.Task, len(types.Active))
+	for i, layerType := range types.Active.Ordered() {
 		tasks[i] = &progress.Task{
 			ID:        layerType,
 			Magnitude: 1,

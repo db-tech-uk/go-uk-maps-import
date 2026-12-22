@@ -17,7 +17,7 @@ func (e SQLite) ExportToMySQLFiles() error {
 	funcName := "sqlite.ExportToMySQLFiles"
 	jobName := "Exporting SQLite databases to MySQL format files"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Pre flight
 	err := fileutils.MkDir(targetFolder)
@@ -40,7 +40,7 @@ func (e SQLite) ExportToSQLiteFiles() error {
 	funcName := "mysql.ExportToSQLiteFiles"
 	jobName := "Exporting SQLite databases to SQLite format files"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Pre flight
 	err := fileutils.MkDir(targetFolder)

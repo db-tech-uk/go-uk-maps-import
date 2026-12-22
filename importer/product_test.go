@@ -1,0 +1,231 @@
+package importer
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/db-tech-uk/go-nationalgrid"
+	"github.com/twpayne/go-geos"
+
+	"go-uk-maps-import/products"
+)
+
+// rowsByTable reads back the inserts batched under key, by table.
+func rowsByTable(t *testing.T, key string) map[string]batchInsert {
+	t.Helper()
+
+	b := loadBatchInserts(key)
+	saveBatchInserts(key, map[string]batchInsert{}) // leave the store empty for other tests
+
+	return b
+}
+
+func geom(t *testing.T, ctx *geos.Context, wkt string) *geos.Geom {
+	t.Helper()
+
+	g, err := ctx.NewGeomFromWKT(wkt)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return g
+}
+
+// a 20 by 10 km area crossing from square SD (eastings 300 to 400 km) into
+// SE.
+const crossingSDSE = "POLYGON((390000 410000, 410000 410000, 410000 420000, 390000 420000, 390000 410000))"
+
+func TestPolygonRowsPerSquare(t *testing.T) {
+	ctx := geos.NewContext()
+	g := geom(t, ctx, crossingSDSE)
+	key := t.Name()
+
+	made := addPolygonRows(key, "bl_county_polygon", insert{"ID": "7"}, g, g.ToWKB())
+	rows := rowsByTable(t, key)
+
+	if made["sd"] != 1 || made["se"] != 1 || len(made) != 2 {
+		t.Fatalf("rows made %v, want one in each of sd and se", made)
+	}
+
+	for _, table := range []string{"bl_county_polygon.sd", "bl_county_polygon.se"} {
+		if len(rows[table]) != 1 {
+			t.Fatalf("%s: %d rows, want 1", table, len(rows[table]))
+		}
+
+		r := rows[table][0]
+		if r["ID"] != "7" || r["GRIDREF"] != products.WholeSquare {
+			t.Errorf("%s: ID %v GRIDREF %v, want 7 and the whole square", table, r["ID"], r["GRIDREF"])
+		}
+
+		whole, ok := r["ogc_geom"].([]byte)
+		if !ok || !geom(t, ctx, crossingSDSE).Equals(mustWKB(t, ctx, whole)) {
+			t.Errorf("%s: the geometry is not the whole polygon", table)
+		}
+	}
+}
+
+func mustWKB(t *testing.T, ctx *geos.Context, b []byte) *geos.Geom {
+	t.Helper()
+
+	g, err := ctx.NewGeomFromWKB(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return g
+}
+
+// checkLineRows checks the rows batched for a feature's outline: each a line
+// within its sub-square (and the clipping margin), with an id of its own, and
+// together covering the whole outline.
+func checkLineRows(t *testing.T, ctx *geos.Context, rows map[string]batchInsert, outline *geos.Geom) map[string]int {
+	t.Helper()
+
+	ids := map[string]bool{}
+	perSquare := map[string]int{}
+
+	var pieces []*geos.Geom
+
+	for table, rs := range rows {
+		square := table[strings.LastIndex(table, ".")+1:]
+
+		minX, minY, ok := squareOrigin(square)
+		if !ok {
+			t.Fatalf("table %s is not a grid square", table)
+		}
+
+		for _, r := range rs {
+			id := fmt.Sprint(r["ID"])
+			if ids[id] {
+				t.Errorf("id %s used twice", id)
+			}
+
+			ids[id] = true
+
+			sub, _ := r["GRIDREF"].(int)
+			if !strings.Contains(id, fmt.Sprintf(".%s%02d.", strings.ToUpper(square), sub)) {
+				t.Errorf("id %s does not name square %s and sub-square %02d", id, square, sub)
+			}
+
+			b, _ := r["ogc_geom"].([]byte)
+			g := mustWKB(t, ctx, b)
+
+			if g.TypeID() != geos.TypeIDLineString {
+				t.Errorf("%s is a %s, want a line", id, g.Type())
+			}
+
+			sx := minX + float64(sub/10)*nationalgrid.SubSquareSize
+			sy := minY + float64(sub%10)*nationalgrid.SubSquareSize
+			bb := g.Bounds()
+
+			m := clipMargin + 1e-9
+			if bb.MinX < sx-m || bb.MaxX > sx+nationalgrid.SubSquareSize+m || bb.MinY < sy-m || bb.MaxY > sy+nationalgrid.SubSquareSize+m {
+				t.Errorf("%s spills out of its sub-square: %+v", id, bb)
+			}
+
+			pieces = append(pieces, g)
+			perSquare[square]++
+		}
+	}
+
+	if len(pieces) == 0 {
+		t.Fatal("no pieces")
+	}
+
+	// nothing of the outline is missing from the pieces
+	covered := ctx.NewCollection(geos.TypeIDMultiLineString, pieces).UnaryUnion()
+	if missing := outline.Difference(covered.Buffer(1e-6, 4)).Length(); missing > 1e-3 {
+		t.Errorf("%.3f m of the %.3f m outline is in no piece", missing, outline.Length())
+	}
+
+	return perSquare
+}
+
+func TestLineRowsClippedToSubSquares(t *testing.T) {
+	ctx := geos.NewContext()
+	g := geom(t, ctx, crossingSDSE)
+	key := t.Name()
+
+	made := addLineRows(key, "bl_county", insert{"ID": "7", "NAME": "Somewhere"}, g)
+	rows := rowsByTable(t, key)
+
+	perSquare := checkLineRows(t, ctx, rows, g.Boundary())
+
+	// both squares hold the boundary, so a tile in either finds it
+	if perSquare["sd"] == 0 || perSquare["se"] == 0 {
+		t.Errorf("pieces per square %v, want some in sd and se", perSquare)
+	}
+
+	if made["sd"] != perSquare["sd"] || made["se"] != perSquare["se"] {
+		t.Errorf("reported %v rows, batched %v", made, perSquare)
+	}
+
+	for _, rs := range rows {
+		for _, r := range rs {
+			if r["NAME"] != "Somewhere" {
+				t.Fatalf("a piece lost its columns: %v", r)
+			}
+		}
+	}
+}
+
+// A boundary lying exactly along a grid line is still stored: clipping to
+// the squares on either side does not lose it.
+func TestLineRowsAlongGridLines(t *testing.T) {
+	ctx := geos.NewContext()
+
+	// edges along the SD/SE line (easting 400 km) and a 10 km line (northing
+	// 410 km)
+	g := geom(t, ctx, "POLYGON((395000 410000, 400000 410000, 400000 415000, 395000 415000, 395000 410000))")
+	key := t.Name()
+
+	addLineRows(key, "bl_ward", insert{"ID": "9"}, g)
+	checkLineRows(t, ctx, rowsByTable(t, key), g.Boundary())
+}
+
+// Line features, such as high water, are clipped as they are.
+func TestLineRowsOfLines(t *testing.T) {
+	ctx := geos.NewContext()
+	g := geom(t, ctx, "LINESTRING(381000 412000, 405000 431000)")
+	key := t.Name()
+
+	addLineRows(key, "bl_high_water", insert{"ID": "3"}, g)
+	checkLineRows(t, ctx, rowsByTable(t, key), g)
+}
+
+func TestLayerRow(t *testing.T) {
+	l := products.Layer{
+		Fields:  []string{"NAME", "DESCRIPTIO", "AREA_CODE", "CODE"},
+		Map:     map[string]string{"NAME": "Ward", "CODE": "PD_ID"},
+		IDField: "OBJECTID",
+	}
+
+	row := layerRow(l, insert{"OBJECTID": "  42 ", "Ward": "Castleton", "PD_ID": "AB1", "Other": "x"}, 6)
+	want := insert{"ID": "42", "NAME": "Castleton", "DESCRIPTIO": nil, "AREA_CODE": nil, "CODE": "AB1"}
+
+	if !reflect.DeepEqual(map[string]any(row), map[string]any(want)) {
+		t.Errorf("row %v, want %v", row, want)
+	}
+
+	// without an id field, the record number
+	l.IDField = ""
+	if row := layerRow(l, insert{}, 6); row["ID"] != "7" {
+		t.Errorf("id %v, want record 7", row["ID"])
+	}
+}
+
+// Repeated source ids, as Boundary-Line has, become unique, so no row
+// overwrites another; unique ones are kept as they are.
+func TestUniqueID(t *testing.T) {
+	seen := map[string]bool{}
+	source := []string{"41542", "0", "0", "173220", "0", "173220"}
+	want := []string{"41542", "0", "0.3", "173220", "0.5", "173220.6"}
+
+	for n, id := range source {
+		if got := uniqueID(seen, id, n); got != want[n] {
+			t.Errorf("record %d, id %s: %s, want %s", n+1, id, got, want[n])
+		}
+	}
+}

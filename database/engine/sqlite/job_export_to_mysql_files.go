@@ -23,8 +23,8 @@ var sqlFilesWritten = make(map[string]bool)
 type ExportToMySQLFilesJob struct{}
 
 func (j *ExportToMySQLFilesJob) Setup(jobName string, input interface{}) (*progress.Job, error) {
-	var tasks = make([]*progress.Task, len(types.MapLayers))
-	for i, layerType := range types.MapLayers.Ordered() {
+	var tasks = make([]*progress.Task, len(types.Active))
+	for i, layerType := range types.Active.Ordered() {
 		tasks[i] = &progress.Task{
 			ID:        layerType,
 			Magnitude: 1,
@@ -43,7 +43,7 @@ func (j *ExportToMySQLFilesJob) Run(job *progress.Job, input interface{}) (inter
 			task.Start()
 
 			db := e.GetDB(layerType)
-			layerTypeFields := types.MapLayers[layerType]
+			layerTypeFields := types.Active[layerType]
 
 			logger.Log(
 				logger.LVL_DEBUG,

@@ -79,7 +79,7 @@ func (e *SQLite) Connect() error {
 		return fmt.Errorf("%v %v", funcName, err.Error())
 	}
 
-	for _, layerType := range types.MapLayers.Ordered() {
+	for _, layerType := range types.Active.Ordered() {
 		db, err := sqlx.Connect(driverName, ":memory:")
 		if err != nil {
 			return fmt.Errorf("%v %v", funcName, err.Error())
@@ -104,7 +104,7 @@ func (e SQLite) Cleardown() error {
 	funcName := "sqlite.Cleardown"
 	jobName := "Cleardown SQLite Database"
 
-	magnitude := len(types.MapLayers)
+	magnitude := len(types.Active)
 
 	// Cleardown Job
 	var job progress.ProgressJob = &ClearDownJob{}
@@ -127,7 +127,7 @@ func (e SQLite) CreateTables() error {
 	funcName := "sqlite.CreateTables"
 	jobName := "Creating SQLite Tables"
 
-	magnitude := len(types.MapLayers) * len(nationalgrid.NationalGridSquares)
+	magnitude := len(types.Active) * len(nationalgrid.NationalGridSquares)
 
 	// Create Tables Job
 	var job progress.ProgressJob = &CreateTablesJob{}
@@ -170,7 +170,7 @@ func (e SQLite) SwitchToFiles() error {
 		return fmt.Errorf("%v: %v", funcName, err.Error())
 	}
 
-	for layerType := range types.MapLayers {
+	for layerType := range types.Active {
 		dbFilePath := e.GetDatabasePath(layerType)
 		exists := fileutils.FileExists(dbFilePath)
 		if !exists {
@@ -188,7 +188,7 @@ func (e SQLite) SwitchToFiles() error {
 }
 
 func (e SQLite) Stop() error {
-	for layerType := range types.MapLayers {
+	for layerType := range types.Active {
 		// Delete the driver conn
 		delete(driverConns, layerType)
 

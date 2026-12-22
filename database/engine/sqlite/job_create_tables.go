@@ -16,8 +16,8 @@ import (
 type CreateTablesJob struct{}
 
 func (j *CreateTablesJob) Setup(jobName string, input interface{}) (*progress.Job, error) {
-	tasks := make([]*progress.Task, 0, len(types.MapLayers)*len(nationalgrid.NationalGridSquares))
-	for _, layerType := range types.MapLayers.Ordered() {
+	tasks := make([]*progress.Task, 0, len(types.Active)*len(nationalgrid.NationalGridSquares))
+	for _, layerType := range types.Active.Ordered() {
 		for square := range nationalgrid.NationalGridSquares {
 			tasks = append(tasks, &progress.Task{
 				ID:        fmt.Sprintf("%v_%v", layerType, square),
@@ -37,8 +37,8 @@ func (j *CreateTablesJob) Run(job *progress.Job, input interface{}) (interface{}
 		return struct{}{}, fmt.Errorf("expected SQLite got %T", input)
 	}
 
-	for _, layerType := range types.MapLayers.Ordered() {
-		fields := types.MapLayers[layerType]
+	for _, layerType := range types.Active.Ordered() {
+		fields := types.Active[layerType]
 
 		for square := range nationalgrid.NationalGridSquares {
 			task, err := job.GetTask(fmt.Sprintf("%v_%v", layerType, square))
