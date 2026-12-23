@@ -38,7 +38,10 @@ type Layer struct {
 	// Name is the database (or schema) the layer is stored in.
 	Name string
 
-	// Source is the shapefile, as a path inside the product's download.
+	// Source is the shapefile, as a path inside the product's download, or,
+	// for a product downloaded per 100 km square, a pattern of file names
+	// (see IsPattern), such as "??_Building.shp", matched in every folder of
+	// the download: each square's file is imported into the one layer.
 	Source string
 
 	// Fields are the layer's columns after ID and GRIDREF, each filled from
@@ -51,6 +54,12 @@ type Layer struct {
 	IDField string
 
 	Storage Storage
+}
+
+// IsPattern says whether the layer's Source is a pattern of file names
+// rather than a path.
+func (l Layer) IsPattern() bool {
+	return strings.ContainsAny(l.Source, "*?[")
 }
 
 // Columns is every column of the layer's tables, as the database creates them.
@@ -87,6 +96,7 @@ const (
 	District     = "district"
 	BoundaryLine = "boundaryline"
 	OpenRivers   = "openrivers"
+	OpenMapLocal = "openmaplocal"
 )
 
 // Download formats and source fields named more than once.
@@ -97,6 +107,10 @@ const (
 	fieldCode       = "CODE"
 	fieldName       = "NAME"
 	fieldDesc       = "DESCRIPTIO"
+	fieldID         = "ID"
+	fieldFeatCode   = "FEATCODE"
+	fieldClass      = "CLASSIFICA"
+	fieldDistName   = "DISTNAME"
 )
 
 // Default is the products worked on when none are named.
@@ -124,6 +138,11 @@ var all = map[string]Product{
 			IDField: "identifier",
 			Storage: Whole,
 		}},
+	},
+	OpenMapLocal: {
+		ID: OpenMapLocal, Name: "OS OpenMap Local",
+		Download: Download{Product: "OpenMapLocal", Format: formatShapefile},
+		Layers:   openMapLocalLayers(),
 	},
 }
 
@@ -191,6 +210,62 @@ func boundaryLineLayers() []Layer {
 		IDField: "LINK_ID",
 		Storage: Lines,
 	})
+}
+
+// openMapLocalLayers are OpenMap Local's 20 layers. It is downloaded per 100
+// km square, as District is, with District's file names, fields and storage:
+// each layer's file in every square is imported into the one layer. A
+// feature crossing a square's edge is in both squares' files, whole and with
+// the same id, so its rows are the same row twice and the second replaces
+// the first.
+func openMapLocalLayers() []Layer {
+	layers := []struct {
+		name, file string
+		fields     []string
+	}{
+		{"building", "Building", nil},
+		{"car_charging_point", "CarChargingPoint", []string{"TYPE", "RATEDVOLT", "CHARGEMETH"}},
+		{"electricity_transmission_line", "ElectricityTransmissionLine", nil},
+		{"foreshore", "Foreshore", nil},
+		{"functional_site", "FunctionalSite", []string{fieldDistName, "SITETHEME", fieldClass}},
+		{"glasshouse", "Glasshouse", nil},
+		{"important_building", "ImportantBuilding", []string{fieldDistName, "BUILDGTHEM", fieldClass}},
+		{"motorway_junction", "MotorwayJunction", []string{"JUNCTNUM"}},
+		{"named_place", "NamedPlace", []string{fieldDistName, "HTMLNAME", fieldClass, "FONTHEIGHT", "ORIENTATIO"}},
+		{"railway_station", "RailwayStation", []string{fieldDistName, fieldClass}},
+		{"railway_track", "RailwayTrack", []string{fieldClass}},
+		{"railway_tunnel", "RailwayTunnel", nil},
+		{"road", "Road", []string{fieldDistName, "ROADNUMBER", fieldClass, "DRAWLEVEL", "OVERRIDE"}},
+		{"road_tunnel", "RoadTunnel", nil},
+		{"roundabout", "Roundabout", []string{fieldClass}},
+		{"surface_water_area", "SurfaceWater_Area", nil},
+		{"surface_water_line", "SurfaceWater_Line", nil},
+		{"tidal_boundary", "TidalBoundary", []string{fieldClass}},
+		{"tidal_water", "TidalWater", nil},
+		{"woodland", "Woodland", nil},
+	}
+
+	out := make([]Layer, 0, len(layers))
+
+	for _, l := range layers {
+		fields := append(append([]string{}, l.fields...), fieldFeatCode)
+
+		same := make(map[string]string, len(fields))
+		for _, f := range fields {
+			same[f] = f
+		}
+
+		out = append(out, Layer{
+			Name:    OpenMapLocal + "_" + l.name,
+			Source:  "??_" + l.file + ".shp",
+			Fields:  fields,
+			Map:     same,
+			IDField: fieldID,
+			Storage: Whole,
+		})
+	}
+
+	return out
 }
 
 // IDs is every product id, sorted.

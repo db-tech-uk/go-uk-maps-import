@@ -22,6 +22,7 @@ go build go-uk-maps-import.go
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -countsonly
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products boundaryline,openrivers
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -countsonly -products district,boundaryline,openrivers
+./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products openmaplocal
 ```
 
 ### Products
@@ -34,6 +35,12 @@ importer works on District alone, as it always has.
 | `district` | VectorMap District, a download per 100 km square | a database per layer (`road`, `woodland`…), as before |
 | `boundaryline` | Boundary-Line, GB | `boundaryline_<layer>`: outlines clipped to 10 km squares; `boundaryline_<layer>_polygon`: whole areas |
 | `openrivers` | Open Rivers, GB | `openrivers_watercourse_link` |
+| `openmaplocal` | OpenMap Local, a download per 100 km square | `openmaplocal_<layer>`: District's layers (less administrative boundaries, ornaments and spot heights) plus `important_building` and `car_charging_point`, stored as District's are |
+
+OpenMap Local is about 19 GB for Great Britain, as measured by a test import
+of two squares. Each of its layers is imported from that layer's file in
+every square's download. A feature crossing a square's edge is in both
+squares' files, whole and with the same id, so it is stored once.
 
 An unknown product stops the importer before it changes anything.
 

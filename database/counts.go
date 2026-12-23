@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/db-tech-uk/go-logger/logger"
@@ -38,6 +39,19 @@ func (t TablesInfo) String() string {
 type TableCountsResult struct {
 	TotalRows   int
 	TableCounts TablesInfo
+}
+
+// ByLayer is the rows of each layer, from its tables' counts, keyed by
+// layer and square ("road.sd").
+func (t TablesInfo) ByLayer() map[string]int {
+	layers := map[string]int{}
+
+	for k, n := range t {
+		layer, _, _ := strings.Cut(k, ".")
+		layers[layer] += n
+	}
+
+	return layers
 }
 
 func GetTableCounts(s engine.StorageEngine) (TableCountsResult, error) {

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +43,12 @@ func ImportProduct(config Config, p products.Product, folder string) ([]rates.Ra
 	var info []rates.RateInfo
 
 	for _, l := range p.Layers {
-		ri, err := importLayer(config, l, filepath.Join(folder, filepath.FromSlash(l.Source)))
+		paths, err := layerFiles(folder, l)
+		if err != nil {
+			return info, fmt.Errorf("%v layer %v: %w", p.ID, l.Name, err)
+		}
+
+		ri, err := importLayer(config, l, paths)
 		if err != nil {
 			return info, fmt.Errorf("%v layer %v: %w", p.ID, l.Name, err)
 		}
@@ -52,14 +59,83 @@ func ImportProduct(config Config, p products.Product, folder string) ([]rates.Ra
 	return info, nil
 }
 
-// importLayer imports one layer, storing its features as the layer says.
-func importLayer(config Config, l products.Layer, path string) (rates.RateInfo, error) {
-	if _, err := os.Stat(path); err != nil {
-		return rates.RateInfo{}, fmt.Errorf("%w: %v (run with -download?)", ErrLayerFile, path)
+// layerFiles is the shapefiles a layer is imported from: its Source, or, for
+// a pattern, every file in folder whose name matches it, in name order.
+func layerFiles(folder string, l products.Layer) ([]string, error) {
+	if !l.IsPattern() {
+		path := filepath.Join(folder, filepath.FromSlash(l.Source))
+		if _, err := os.Stat(path); err != nil {
+			return nil, fmt.Errorf("%w: %v (run with -download?)", ErrLayerFile, path)
+		}
+
+		return []string{path}, nil
 	}
 
-	start := time.Now()
+	var paths []string
 
+	err := filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if ok, _ := filepath.Match(l.Source, d.Name()); ok && !d.IsDir() {
+			paths = append(paths, path)
+		}
+
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("%w: no %v in %v (run with -download?)", ErrLayerFile, l.Source, folder)
+	}
+
+	sort.Strings(paths)
+
+	return paths, nil
+}
+
+// importLayer imports one layer from its shapefiles, storing its features as
+// the layer says.
+func importLayer(config Config, l products.Layer, paths []string) (rates.RateInfo, error) {
+	start := time.Now()
+	rows := map[string]int{}
+	records := 0
+
+	for _, path := range paths {
+		n, err := importLayerFile(config, l, path, rows)
+		if err != nil {
+			return rates.RateInfo{}, err
+		}
+
+		records += n
+	}
+
+	total := 0
+	for _, c := range rows {
+		total += c
+	}
+
+	took := time.Since(start)
+
+	files := ""
+	if len(paths) > 1 {
+		files = fmt.Sprintf(" from %d files", len(paths))
+	}
+
+	logger.Log(logger.LVL_APP, fmt.Sprintf("Imported %v%v: %d records as %d rows in %v", l.Name, files, records, total, took.Round(time.Second)))
+
+	return rates.RateInfo{ShapeFile: l.Name, Records: records, Rows: rows, Duration: took}, nil
+}
+
+// importLayerFile imports one shapefile of a layer, adding the rows it makes
+// to rows, by square, and returning its number of records. Ids are made
+// unique within the file: a product per 100 km square repeats a feature
+// crossing a square's edge, whole, in both squares' files, and those must
+// stay one row.
+func importLayerFile(config Config, l products.Layer, path string, rows map[string]int) (int, error) {
 	var r *shapefile.Reader
 
 	var records uint32
@@ -72,7 +148,6 @@ func importLayer(config Config, l products.Layer, path string) (rates.RateInfo, 
 	logger.Log(logger.LVL_APP, fmt.Sprintf("Importing %v [%v records] from %v", l.Name, records, filepath.Base(path)))
 
 	ctx := geos.NewContext()
-	rows := map[string]int{}
 	key := l.Name // the batched inserts' key
 	ids := map[string]bool{}
 
@@ -85,7 +160,7 @@ func importLayer(config Config, l products.Layer, path string) (rates.RateInfo, 
 		}
 
 		if err != nil {
-			return rates.RateInfo{}, fmt.Errorf("%v record %d: %w", path, n+1, err)
+			return n, fmt.Errorf("%v record %d: %w", path, n+1, err)
 		}
 
 		row := layerRow(l, getInsert(rec, r.Fields()), n)
@@ -93,12 +168,12 @@ func importLayer(config Config, l products.Layer, path string) (rates.RateInfo, 
 
 		wkb, err := shpconvert.ShpToWKB(rec.Shape)
 		if err != nil {
-			return rates.RateInfo{}, fmt.Errorf("%v record %d: %w", path, n+1, err)
+			return n, fmt.Errorf("%v record %d: %w", path, n+1, err)
 		}
 
 		g, err := ctx.NewGeomFromWKB(wkb)
 		if err != nil {
-			return rates.RateInfo{}, fmt.Errorf("%v record %d: %w", path, n+1, err)
+			return n, fmt.Errorf("%v record %d: %w", path, n+1, err)
 		}
 
 		var made map[string]int
@@ -123,15 +198,7 @@ func importLayer(config Config, l products.Layer, path string) (rates.RateInfo, 
 
 	runInserts(config.DB.StorageEngine, key)
 
-	total := 0
-	for _, c := range rows {
-		total += c
-	}
-
-	took := time.Since(start)
-	logger.Log(logger.LVL_APP, fmt.Sprintf("Imported %v: %d records as %d rows in %v", l.Name, n, total, took.Round(time.Second)))
-
-	return rates.RateInfo{ShapeFile: l.Name, Records: n, Rows: rows, Duration: took}, nil
+	return n, nil
 }
 
 // layerRow is a record's columns: its id, and each of the layer's fields

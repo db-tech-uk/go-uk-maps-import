@@ -144,3 +144,66 @@ func contains(list []string, s string) bool {
 
 	return false
 }
+
+// OpenMap Local is District's layers, less those it lacks (administrative
+// boundaries, ornaments and spot heights), plus important buildings and car
+// charging points, each found in every square's download by its file name.
+func TestOpenMapLocal(t *testing.T) {
+	p, ok := Get(OpenMapLocal)
+	if !ok {
+		t.Fatal("no openmaplocal product")
+	}
+
+	if p.Download.Product != "OpenMapLocal" || p.Download.Area != "" {
+		t.Errorf("download %+v, want OpenMapLocal per 100 km square", p.Download)
+	}
+
+	want := map[string]bool{"important_building": true, "car_charging_point": true}
+
+	for name := range types.MapLayers {
+		switch name {
+		case "administrative_boundary", "ornament", "spot_height":
+		default:
+			want[name] = true
+		}
+	}
+
+	if len(p.Layers) != len(want) {
+		t.Errorf("%d layers, want %d", len(p.Layers), len(want))
+	}
+
+	for _, l := range p.Layers {
+		name := strings.TrimPrefix(l.Name, OpenMapLocal+"_")
+		if !want[name] {
+			t.Errorf("unexpected layer %s", l.Name)
+		}
+
+		if l.Storage != Whole || l.IDField != "ID" || !l.IsPattern() || !strings.HasPrefix(l.Source, "??_") {
+			t.Errorf("%s: storage %v, id %q, source %q; want whole, by ID, from every square", l.Name, l.Storage, l.IDField, l.Source)
+		}
+
+		// District's columns for the same layer are all here, in the same order
+		if district, ok := types.MapLayers[name]; ok {
+			cols := l.Columns()
+			for _, c := range district {
+				if !contains(cols, c) {
+					t.Errorf("%s lacks District's column %s", l.Name, c)
+				}
+			}
+		}
+
+		for _, f := range l.Fields {
+			if l.Map[f] != f {
+				t.Errorf("%s: column %s is filled from %q, want the source field of the same name", l.Name, f, l.Map[f])
+			}
+		}
+	}
+}
+
+func TestIsPattern(t *testing.T) {
+	for src, want := range map[string]bool{"??_Road.shp": true, "*_Road.shp": true, "data/WatercourseLink.shp": false} {
+		if got := (Layer{Source: src}).IsPattern(); got != want {
+			t.Errorf("%q: IsPattern %v, want %v", src, got, want)
+		}
+	}
+}
