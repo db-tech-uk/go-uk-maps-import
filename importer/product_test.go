@@ -1,7 +1,10 @@
 package importer
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -227,5 +230,56 @@ func TestUniqueID(t *testing.T) {
 		if got := uniqueID(seen, id, n); got != want[n] {
 			t.Errorf("record %d, id %s: %s, want %s", n+1, id, got, want[n])
 		}
+	}
+}
+
+// A pattern finds the layer's file in every square's folder, and only that
+// layer's: ??_Building.shp is not SD_ImportantBuilding.shp.
+func TestLayerFilesInEverySquare(t *testing.T) {
+	dir := t.TempDir()
+
+	for _, f := range []string{
+		"OS OpenMap Local (ESRI Shape File) SE/data/SE_Building.shp",
+		"OS OpenMap Local (ESRI Shape File) SD/data/SD_Building.shp",
+		"OS OpenMap Local (ESRI Shape File) SD/data/SD_Building.dbf",
+		"OS OpenMap Local (ESRI Shape File) SD/data/SD_ImportantBuilding.shp",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := layerFiles(dir, products.Layer{Source: "??_Building.shp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		filepath.Join(dir, "OS OpenMap Local (ESRI Shape File) SD", "data", "SD_Building.shp"),
+		filepath.Join(dir, "OS OpenMap Local (ESRI Shape File) SE", "data", "SE_Building.shp"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("files %v, want %v", got, want)
+	}
+
+	if _, err := layerFiles(dir, products.Layer{Source: "??_Woodland.shp"}); !errors.Is(err, ErrLayerFile) {
+		t.Errorf("no woodland files: error %v, want ErrLayerFile", err)
+	}
+
+	if _, err := layerFiles(filepath.Join(dir, "missing"), products.Layer{Source: "??_Building.shp"}); !errors.Is(err, ErrLayerFile) {
+		t.Errorf("no download folder: error %v, want ErrLayerFile", err)
+	}
+}
+
+// A single Source is found by its path, as before.
+func TestLayerFilesByPath(t *testing.T) {
+	got, err := layerFiles("testdata", products.Layer{Source: "SD_MotorwayJunction.shp"})
+	if err != nil || len(got) != 1 || got[0] != filepath.Join("testdata", "SD_MotorwayJunction.shp") {
+		t.Errorf("files %v, error %v; want the one file", got, err)
 	}
 }

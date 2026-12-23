@@ -26,4 +26,11 @@ var FieldTypes = map[string]string{
 	"NAME1":      "varchar(250) DEFAULT NULL",
 	"FORM":       "varchar(50) DEFAULT NULL",
 	"FICTITIOUS": "varchar(5) DEFAULT NULL",
+
+	// OpenMap Local
+	"SITETHEME":  "varchar(50) DEFAULT NULL",
+	"BUILDGTHEM": "varchar(50) DEFAULT NULL",
+	"TYPE":       "varchar(50) DEFAULT NULL",
+	"RATEDVOLT":  "varchar(10) DEFAULT NULL",
+	"CHARGEMETH": "varchar(30) DEFAULT NULL",
 }

@@ -364,6 +364,11 @@ func main() {
 				fmt.Sprintf("%v: %v rows in database\n", p.ID, tableCounts.TotalRows),
 			)
 
+			byLayer := tableCounts.TableCounts.ByLayer()
+			for _, l := range p.Layers {
+				logger.Log(logger.LVL_APP, fmt.Sprintf("  %v: %v rows\n", l.Name, byLayer[l.Name]))
+			}
+
 			logger.Log(
 				logger.LVL_DEBUG,
 				fmt.Sprintf("TableCounts: %v\n", tableCounts.TableCounts),
