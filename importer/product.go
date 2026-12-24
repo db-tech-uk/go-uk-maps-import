@@ -235,10 +235,11 @@ func importGeoPackageLayer(config Config, l products.Layer, path string, rows ma
 	ids := map[string]bool{}
 	n := 0
 
-	// dissolved layers: each square's pieces, joined when the table is read
-	var dissolved map[string][]*geos.Geom
+	// dissolved layers: each square's pieces, by their columns' values,
+	// joined when the table is read
+	var dissolved map[string]*dissolveGroup
 	if l.Dissolve {
-		dissolved = map[string][]*geos.Geom{}
+		dissolved = map[string]*dissolveGroup{}
 	}
 
 	err = t.Each(l.Where, func(attrs map[string]any, wkb []byte) error {
@@ -253,7 +254,7 @@ func importGeoPackageLayer(config Config, l products.Layer, path string, rows ma
 		n++
 
 		if dissolved != nil {
-			addSquarePieces(dissolved, g)
+			addSquarePieces(dissolved, l, row, g)
 
 			return nil
 		}
@@ -301,11 +302,29 @@ func importGeoPackageLayer(config Config, l products.Layer, path string, rows ma
 	return n, nil
 }
 
-// addSquarePieces adds an area's piece in each 100 km square it covers to
-// pieces, by square, for dissolving.
-func addSquarePieces(pieces map[string][]*geos.Geom, g *geos.Geom) {
-	if !g.IsValid() {
+// dissolveGroup is the pieces, in one 100 km square, of the features with
+// the same values in a dissolved layer's columns.
+type dissolveGroup struct {
+	square string
+	values insert
+	pieces []*geos.Geom
+}
+
+// addSquarePieces adds a feature's piece in each 100 km square it reaches to
+// its group, by square and the feature's values: an area's piece, or a
+// line's.
+func addSquarePieces(groups map[string]*dissolveGroup, l products.Layer, row insert, g *geos.Geom) {
+	area := l.Storage == products.Areas
+	if area && !g.IsValid() {
 		g = g.MakeValid()
+	}
+
+	values := insert{}
+	name := ""
+
+	for _, f := range l.Fields {
+		values[f] = row[f]
+		name += fmt.Sprintf("|%v", row[f])
 	}
 
 	for square := range nationalgrid.GetSubSquares(g.Bounds()) {
@@ -314,38 +333,76 @@ func addSquarePieces(pieces map[string][]*geos.Geom, g *geos.Geom) {
 			continue
 		}
 
-		if piece := polygonal(g.ClipByRect(minX, minY, minX+nationalgrid.SquareSize, minY+nationalgrid.SquareSize)); piece != nil {
-			pieces[square] = append(pieces[square], piece)
-		}
-	}
-}
-
-// addDissolvedRows stores each square's pieces joined into one area,
-// simplified to the layer's tolerance: a row per square, whose id is the
-// square's letters.
-func addDissolvedRows(key string, l products.Layer, pieces map[string][]*geos.Geom) map[string]int {
-	made := map[string]int{}
-	batch := loadBatchInserts(key)
-
-	for square, ps := range pieces {
-		area := collect(geos.TypeIDGeometryCollection, ps).UnaryUnion()
-		if l.Simplify > 0 {
-			area = area.TopologyPreserveSimplify(l.Simplify)
+		var piece *geos.Geom
+		if area {
+			piece = polygonal(g.ClipByRect(minX, minY, minX+nationalgrid.SquareSize, minY+nationalgrid.SquareSize))
+		} else if c := clip(g, minX, minY, nationalgrid.SquareSize); c != nil && !c.IsEmpty() {
+			piece = c
 		}
 
-		area = polygonal(area)
-		if area == nil {
+		if piece == nil {
 			continue
 		}
 
-		r := insert{"ID": strings.ToUpper(square), "GRIDREF": products.WholeSquare, "ogc_geom": area.ToWKB()}
-		for _, f := range l.Fields {
-			r[f] = nil
+		k := square + name
+
+		grp, ok := groups[k]
+		if !ok {
+			grp = &dissolveGroup{square: square, values: values}
+			groups[k] = grp
 		}
 
-		k := l.Name + "." + square
-		batch[k] = append(batch[k], r)
-		made[square]++
+		grp.pieces = append(grp.pieces, piece)
+	}
+}
+
+// addDissolvedRows stores each group's pieces joined into one area, or into
+// lines merged end to end, simplified to the layer's tolerance: a row per
+// square and group, whose id is the square's letters and the group's number
+// there.
+func addDissolvedRows(key string, l products.Layer, groups map[string]*dissolveGroup) map[string]int {
+	made := map[string]int{}
+	batch := loadBatchInserts(key)
+
+	names := make([]string, 0, len(groups))
+	for k := range groups {
+		names = append(names, k)
+	}
+
+	sort.Strings(names) // so ids are the same on every import
+
+	for _, k := range names {
+		grp := groups[k]
+		joined := collect(geos.TypeIDGeometryCollection, grp.pieces).UnaryUnion()
+
+		if l.Storage == products.Lines {
+			joined = joined.LineMerge()
+		}
+
+		if l.Simplify > 0 {
+			joined = joined.TopologyPreserveSimplify(l.Simplify)
+		}
+
+		if l.Storage == products.Areas {
+			joined = polygonal(joined)
+		} else if parts := lineParts(joined); len(parts) > 0 {
+			joined = collect(geos.TypeIDMultiLineString, parts)
+		} else {
+			joined = nil
+		}
+
+		if joined == nil {
+			continue
+		}
+
+		r := clone(grp.values)
+		r["ID"] = fmt.Sprintf("%s.%d", strings.ToUpper(grp.square), made[grp.square])
+		r["GRIDREF"] = products.WholeSquare
+		r["ogc_geom"] = joined.ToWKB()
+
+		bk := l.Name + "." + grp.square
+		batch[bk] = append(batch[bk], r)
+		made[grp.square]++
 	}
 
 	saveBatchInserts(key, batch)

@@ -76,9 +76,11 @@ type Layer struct {
 	// out, where finer detail is under a pixel.
 	Simplify float64
 
-	// Dissolve, for coarse Areas, joins every feature's piece in a square
-	// into one area before it is simplified and stored: a row per square,
-	// for areas cut into many pieces, such as land, drawn zoomed out.
+	// Dissolve, for coarse Areas and Lines, joins the pieces in a square of
+	// the features with the same values in the layer's columns, into one
+	// area or into lines merged end to end, before they are simplified and
+	// stored: a row per square and set of values, for layers of many small
+	// features drawn zoomed out, such as land and national roads.
 	Dissolve bool
 }
 
@@ -305,9 +307,11 @@ func openMapLocalLayers() []Layer {
 // zoomstackLayers are Zoomstack's layers, read from the tables of its
 // GeoPackage. OS's Road style draws each table's classes at their own zooms,
 // so a table is split into layers by the zooms they are drawn at: those
-// drawn when zoomed out are kept in 100 km squares (Coarse), and land and
-// national roads, drawn at every zoom, have simplified copies for zoomed
-// out (_low), so a tile of the whole country reads few features.
+// drawn when zoomed out are kept in 100 km squares (Coarse) and simplified
+// to under a pixel at their zooms; land, national roads and boundaries,
+// drawn at every zoom, have simplified copies for zoomed out (_low), land's
+// joined into one area and national roads' merged into lines per square
+// (Dissolve), so a tile of the whole country reads few features.
 func zoomstackLayers() []Layer {
 	typ := func(classes ...string) string {
 		return "type IN ('" + strings.Join(classes, "', '") + "')"
@@ -332,11 +336,13 @@ func zoomstackLayers() []Layer {
 		land, woodland, water, urban = "land", "woodland", "surfacewater", "urban_areas"
 		nationalRoads, waterlines    = "roads_national", "waterlines"
 		national, regional, local    = "_national", "_regional", "_local"
+		low                          = "_low"
 	)
 
 	specs := []spec{
 		{table: "airports", fields: []string{fieldName}, storage: Whole},
 		{table: "boundaries", fields: typed, storage: Lines, coarse: true},
+		{table: "boundaries", suffix: low, fields: typed, storage: Lines, coarse: true, simplify: 50},
 		{table: "contours", fields: []string{fieldType, "HEIGHT"}, storage: Lines},
 		{table: "district_buildings", storage: Whole},
 		{table: "local_buildings", storage: Whole},
@@ -349,28 +355,28 @@ func zoomstackLayers() []Layer {
 		{table: "national_parks", storage: Areas, coarse: true},
 
 		{table: land, storage: Areas},
-		{table: land, suffix: "_low", storage: Areas, coarse: true, dissolve: true, simplify: 100},
+		{table: land, suffix: low, storage: Areas, coarse: true, dissolve: true, simplify: 100},
 
 		{table: "names", suffix: "_major", where: major, fields: names, storage: Whole},
 		{table: "names", where: "NOT " + major, fields: names, storage: Whole},
 
-		{table: nationalRoads, suffix: "_low", fields: roads, storage: Lines, coarse: true, simplify: 50},
+		{table: nationalRoads, suffix: low, fields: roads, storage: Lines, coarse: true, dissolve: true, simplify: 50},
 		{table: nationalRoads, fields: roads, storage: Lines},
 		{table: "roads_regional", fields: roads, storage: Lines},
 		{table: "roads_local", fields: roads, storage: Lines},
 
-		{table: water, suffix: national, where: typ("National"), storage: Areas, coarse: true},
+		{table: water, suffix: national, where: typ("National"), storage: Areas, coarse: true, simplify: 50},
 		{table: water, suffix: regional, where: typ("Regional"), storage: Areas},
 		{table: water, suffix: local, where: typ("Local"), storage: Areas},
 
-		{table: woodland, suffix: national, where: typ("National"), storage: Areas, coarse: true},
+		{table: woodland, suffix: national, where: typ("National"), storage: Areas, coarse: true, simplify: 50},
 		{table: woodland, suffix: regional, where: typ("Regional"), storage: Areas},
 		{table: woodland, suffix: local, where: typ("Local"), storage: Areas},
 
-		{table: urban, suffix: national, where: typ("National"), storage: Areas, coarse: true},
+		{table: urban, suffix: national, where: typ("National"), storage: Areas, coarse: true, simplify: 50},
 		{table: urban, suffix: regional, where: typ("Regional"), storage: Areas},
 
-		{table: waterlines, suffix: national, where: typ("National", "Regional"), fields: typed, storage: Lines, coarse: true},
+		{table: waterlines, suffix: national, where: typ("National", "Regional"), fields: typed, storage: Lines, coarse: true, simplify: 25},
 		{table: waterlines, suffix: "_district", where: typ("District"), fields: typed, storage: Lines},
 		{table: waterlines, suffix: local, where: typ("Local", "MHW", "MLW"), fields: typed, storage: Lines},
 	}

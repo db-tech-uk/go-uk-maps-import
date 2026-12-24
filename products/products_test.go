@@ -232,8 +232,14 @@ func TestZoomstack(t *testing.T) {
 			t.Errorf("%s: table %q source %q id %q, want a GeoPackage table by id", l.Name, l.Table, l.Source, l.IDField)
 		}
 
-		if l.Dissolve && (!l.Coarse || l.Storage != Areas) {
-			t.Errorf("%s dissolves, but is not coarse areas", l.Name)
+		if l.Dissolve && (!l.Coarse || (l.Storage != Areas && l.Storage != Lines)) {
+			t.Errorf("%s dissolves, but is not coarse areas or lines", l.Name)
+		}
+
+		// every layer kept in 100 km squares but national parks and the
+		// full boundaries is simplified: they are drawn zoomed out alone
+		if l.Coarse && l.Simplify == 0 && !strings.HasSuffix(l.Name, "_national_parks") && !strings.HasSuffix(l.Name, "_boundaries") {
+			t.Errorf("%s is kept in 100 km squares but not simplified", l.Name)
 		}
 	}
 
@@ -248,7 +254,8 @@ func TestZoomstack(t *testing.T) {
 	}{
 		"land":                  {Areas, false, false},
 		"land_low":              {Areas, true, true},
-		"roads_national_low":    {Lines, true, false},
+		"roads_national_low":    {Lines, true, true},
+		"boundaries_low":        {Lines, true, false},
 		"roads_local":           {Lines, false, false},
 		"surfacewater_national": {Areas, true, false},
 		"woodland_local":        {Areas, false, false},
@@ -268,8 +275,8 @@ func TestZoomstack(t *testing.T) {
 		}
 	}
 
-	if byName["land_low"].Simplify <= 0 || byName["roads_national_low"].Simplify <= 0 || byName["roads_national"].Simplify != 0 {
-		t.Error("only the low zoom copies are simplified")
+	if byName["land_low"].Simplify <= 0 || byName["roads_national_low"].Simplify <= 0 || byName["roads_national"].Simplify != 0 || byName["boundaries"].Simplify != 0 {
+		t.Error("the low zoom copies are simplified, the detailed layers not")
 	}
 
 	// a table split by class takes each of its rows once
