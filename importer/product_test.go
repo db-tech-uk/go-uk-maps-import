@@ -3,6 +3,7 @@ package importer
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -151,7 +152,7 @@ func TestLineRowsClippedToSubSquares(t *testing.T) {
 	g := geom(t, ctx, crossingSDSE)
 	key := t.Name()
 
-	made := addLineRows(key, "bl_county", insert{"ID": "7", "NAME": "Somewhere"}, g)
+	made := addLineRows(key, "bl_county", insert{"ID": "7", "NAME": "Somewhere"}, g, false)
 	rows := rowsByTable(t, key)
 
 	perSquare := checkLineRows(t, ctx, rows, g.Boundary())
@@ -184,7 +185,7 @@ func TestLineRowsAlongGridLines(t *testing.T) {
 	g := geom(t, ctx, "POLYGON((395000 410000, 400000 410000, 400000 415000, 395000 415000, 395000 410000))")
 	key := t.Name()
 
-	addLineRows(key, "bl_ward", insert{"ID": "9"}, g)
+	addLineRows(key, "bl_ward", insert{"ID": "9"}, g, false)
 	checkLineRows(t, ctx, rowsByTable(t, key), g.Boundary())
 }
 
@@ -194,7 +195,7 @@ func TestLineRowsOfLines(t *testing.T) {
 	g := geom(t, ctx, "LINESTRING(381000 412000, 405000 431000)")
 	key := t.Name()
 
-	addLineRows(key, "bl_high_water", insert{"ID": "3"}, g)
+	addLineRows(key, "bl_high_water", insert{"ID": "3"}, g, false)
 	checkLineRows(t, ctx, rowsByTable(t, key), g)
 }
 
@@ -281,5 +282,139 @@ func TestLayerFilesByPath(t *testing.T) {
 	got, err := layerFiles("testdata", products.Layer{Source: "SD_MotorwayJunction.shp"})
 	if err != nil || len(got) != 1 || got[0] != filepath.Join("testdata", "SD_MotorwayJunction.shp") {
 		t.Errorf("files %v, error %v; want the one file", got, err)
+	}
+}
+
+// An area is stored as its pieces in each sub-square it covers, which
+// together make the whole area; sub-squares it does not reach get none.
+func TestAreaRowsCoverTheArea(t *testing.T) {
+	ctx := geos.NewContext()
+	// an L shape across squares SD and SE, missing the sub-square SE01's
+	// corner
+	area := geom(t, ctx, "POLYGON((395000 405000, 412000 405000, 412000 408000, 398000 408000, 398000 415000, 395000 415000, 395000 405000))")
+	key := t.Name()
+
+	made := addAreaRows(key, "zs_woodland", insert{"ID": "w1"}, area, false)
+	rows := rowsByTable(t, key)
+
+	if made["sd"] == 0 || made["se"] == 0 {
+		t.Fatalf("rows made %v, want rows in sd and se", made)
+	}
+
+	var pieces []*geos.Geom
+
+	for table, rs := range rows {
+		for _, r := range rs {
+			g := mustWKB(t, ctx, r["ogc_geom"].([]byte)) //nolint:forcetypeassert // set by addAreaRows
+			if g.TypeID() != geos.TypeIDPolygon && g.TypeID() != geos.TypeIDMultiPolygon {
+				t.Errorf("%s %v: a %v, want an area", table, r["ID"], g.TypeID())
+			}
+
+			sub := r["GRIDREF"].(int)                                   //nolint:forcetypeassert // set by addAreaRows
+			if !strings.HasPrefix(r["ID"].(string), "w1.") || sub < 0 { //nolint:forcetypeassert // set by addAreaRows
+				t.Errorf("%s: id %v gridref %v", table, r["ID"], sub)
+			}
+
+			pieces = append(pieces, g)
+		}
+	}
+
+	whole := collect(geos.TypeIDGeometryCollection, pieces).UnaryUnion()
+	if d := whole.SymDifference(area).Area(); d > 1 {
+		t.Errorf("the pieces differ from the area by %.1f m2", d)
+	}
+
+	// 3 km wide pieces in 10 km sub-squares: 2 in sd (sub 90, 91) and 2 in se (00, 10)
+	if got := made["sd"] + made["se"]; got != 4 {
+		t.Errorf("%d pieces, want 4: %v", got, made)
+	}
+}
+
+// A coarse area is stored as one piece per 100 km square.
+func TestCoarseAreaRows(t *testing.T) {
+	ctx := geos.NewContext()
+	key := t.Name()
+
+	made := addAreaRows(key, "zs_parks", insert{"ID": "p"}, geom(t, ctx, crossingSDSE), true)
+	rows := rowsByTable(t, key)
+
+	if made["sd"] != 1 || made["se"] != 1 || len(made) != 2 {
+		t.Fatalf("rows made %v, want one in each of sd and se", made)
+	}
+
+	for table, rs := range rows {
+		if rs[0]["GRIDREF"] != products.WholeSquare || !strings.HasPrefix(rs[0]["ID"].(string), "p.S") { //nolint:forcetypeassert // set by addAreaRows
+			t.Errorf("%s: id %v gridref %v, want the whole square", table, rs[0]["ID"], rs[0]["GRIDREF"])
+		}
+	}
+}
+
+// Coarse lines are clipped to 100 km squares, not sub-squares.
+func TestCoarseLineRows(t *testing.T) {
+	ctx := geos.NewContext()
+	key := t.Name()
+
+	made := addLineRows(key, "zs_roads", insert{"ID": "m6"}, geom(t, ctx, "LINESTRING(380000 405000, 420000 425000)"), true)
+	rows := rowsByTable(t, key)
+
+	if made["sd"] != 1 || made["se"] != 1 {
+		t.Fatalf("rows made %v, want one piece in each square", made)
+	}
+
+	for table, rs := range rows {
+		if rs[0]["GRIDREF"] != products.WholeSquare {
+			t.Errorf("%s: gridref %v, want the whole square", table, rs[0]["GRIDREF"])
+		}
+	}
+}
+
+// Dissolving joins every area's piece in a square into one area per square.
+func TestDissolvedRows(t *testing.T) {
+	ctx := geos.NewContext()
+	pieces := map[string][]*geos.Geom{}
+
+	// two touching areas in sd, one crossing into se
+	addSquarePieces(pieces, geom(t, ctx, "POLYGON((350000 410000, 360000 410000, 360000 420000, 350000 420000, 350000 410000))"))
+	addSquarePieces(pieces, geom(t, ctx, "POLYGON((360000 410000, 370000 410000, 370000 420000, 360000 420000, 360000 410000))"))
+	addSquarePieces(pieces, geom(t, ctx, crossingSDSE))
+
+	key := t.Name()
+	l := products.Layer{Name: "zs_land_low", Simplify: 10}
+
+	made := addDissolvedRows(key, l, pieces)
+	rows := rowsByTable(t, key)
+
+	if made["sd"] != 1 || made["se"] != 1 || len(made) != 2 {
+		t.Fatalf("rows made %v, want one per square", made)
+	}
+
+	sd := rows["zs_land_low.sd"][0]
+	if sd["ID"] != "SD" || sd["GRIDREF"] != products.WholeSquare {
+		t.Errorf("sd row id %v gridref %v", sd["ID"], sd["GRIDREF"])
+	}
+
+	g := mustWKB(t, ctx, sd["ogc_geom"].([]byte)) //nolint:forcetypeassert // set by addDissolvedRows
+	if want := 2e8 + 1e8; math.Abs(g.Area()-want) > 1 {
+		t.Errorf("sd area %.0f m2, want %.0f: the touching areas joined and the crossing one's sd part", g.Area(), want)
+	}
+}
+
+// A GeoPackage's numeric ids are a feature's id, as shapefiles' text ids are.
+func TestLayerRowNumericID(t *testing.T) {
+	l := products.Layer{IDField: "id"}
+
+	for _, tt := range []struct {
+		v    any
+		want string
+	}{
+		{int64(2529517), "2529517"},
+		{float64(42), "42"},
+		{" A12 ", "A12"},
+		{nil, "8"},
+		{"", "8"},
+	} {
+		if got := layerRow(l, insert{"id": tt.v}, 7)["ID"]; got != tt.want {
+			t.Errorf("id %#v: %v, want %s", tt.v, got, tt.want)
+		}
 	}
 }

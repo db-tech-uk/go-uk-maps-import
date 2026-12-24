@@ -23,6 +23,7 @@ go build go-uk-maps-import.go
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products boundaryline,openrivers
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -countsonly -products district,boundaryline,openrivers
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products openmaplocal
+./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products zoomstack
 ```
 
 ### Products
@@ -36,6 +37,7 @@ importer works on District alone, as it always has.
 | `boundaryline` | Boundary-Line, GB | `boundaryline_<layer>`: outlines clipped to 10 km squares; `boundaryline_<layer>_polygon`: whole areas |
 | `openrivers` | Open Rivers, GB | `openrivers_watercourse_link` |
 | `openmaplocal` | OpenMap Local, a download per 100 km square | `openmaplocal_<layer>`: District's layers (less administrative boundaries, ornaments and spot heights) plus `important_building` and `car_charging_point`, stored as District's are |
+| `zoomstack` | Open Zoomstack, one GeoPackage for GB | `zoomstack_<table>[_part]`: its 21 tables, read from the GeoPackage, split by the zooms OS's Road style draws their classes at (see below) |
 
 OpenMap Local is about 19 GB for Great Britain, as measured by a test import
 of two squares. Each of its layers is imported from that layer's file in
@@ -62,6 +64,21 @@ An unknown product stops the importer before it changes anything.
   stored as lines alone.
 - **Row counts.** `-countsonly` reports rows per product, and needs no data
   folder.
+
+Zoomstack is read straight from its GeoPackage (no shapefiles). Its tables
+are split into layers by the zooms they are drawn at, so a tile of the whole
+country reads few features:
+
+- **Kept in 100 km squares**, for zooms out: national parks, boundaries, and
+  the National classes of surface water, woodland, urban areas and
+  waterlines (with Regional waterlines).
+- **Low zoom copies**: `zoomstack_land_low` (land joined into one area per
+  100 km square and simplified to 100 m) and `zoomstack_roads_national_low`
+  (simplified to 50 m).
+- **`zoomstack_names_major`** (countries, capitals, cities, towns, national
+  parks) apart from the other names.
+- Everything else as District is, by 10 km sub-square; areas (land, woodland,
+  water, foreshore) clipped to each sub-square as filled pieces.
 
 ### OSData Copyright
 

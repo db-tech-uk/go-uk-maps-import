@@ -30,7 +30,11 @@ var FieldTypes = map[string]string{
 	// OpenMap Local
 	"SITETHEME":  "varchar(50) DEFAULT NULL",
 	"BUILDGTHEM": "varchar(50) DEFAULT NULL",
-	"TYPE":       "varchar(50) DEFAULT NULL",
+	"TYPE":       "varchar(100) DEFAULT NULL",
 	"RATEDVOLT":  "varchar(10) DEFAULT NULL",
 	"CHARGEMETH": "varchar(30) DEFAULT NULL",
+
+	// Zoomstack (TYPE, NAME, NAME1 and HEIGHT are shared)
+	"NUMBER": "varchar(20) DEFAULT NULL",
+	"LEVEL":  "smallint DEFAULT NULL",
 }
