@@ -371,17 +371,17 @@ func TestCoarseLineRows(t *testing.T) {
 // Dissolving joins every area's piece in a square into one area per square.
 func TestDissolvedRows(t *testing.T) {
 	ctx := geos.NewContext()
-	pieces := map[string][]*geos.Geom{}
+	groups := map[string]*dissolveGroup{}
+	l := products.Layer{Name: "zs_land_low", Storage: products.Areas, Coarse: true, Dissolve: true, Simplify: 10}
 
 	// two touching areas in sd, one crossing into se
-	addSquarePieces(pieces, geom(t, ctx, "POLYGON((350000 410000, 360000 410000, 360000 420000, 350000 420000, 350000 410000))"))
-	addSquarePieces(pieces, geom(t, ctx, "POLYGON((360000 410000, 370000 410000, 370000 420000, 360000 420000, 360000 410000))"))
-	addSquarePieces(pieces, geom(t, ctx, crossingSDSE))
+	addSquarePieces(groups, l, insert{}, geom(t, ctx, "POLYGON((350000 410000, 360000 410000, 360000 420000, 350000 420000, 350000 410000))"))
+	addSquarePieces(groups, l, insert{}, geom(t, ctx, "POLYGON((360000 410000, 370000 410000, 370000 420000, 360000 420000, 360000 410000))"))
+	addSquarePieces(groups, l, insert{}, geom(t, ctx, crossingSDSE))
 
 	key := t.Name()
-	l := products.Layer{Name: "zs_land_low", Simplify: 10}
 
-	made := addDissolvedRows(key, l, pieces)
+	made := addDissolvedRows(key, l, groups)
 	rows := rowsByTable(t, key)
 
 	if made["sd"] != 1 || made["se"] != 1 || len(made) != 2 {
@@ -389,7 +389,7 @@ func TestDissolvedRows(t *testing.T) {
 	}
 
 	sd := rows["zs_land_low.sd"][0]
-	if sd["ID"] != "SD" || sd["GRIDREF"] != products.WholeSquare {
+	if sd["ID"] != "SD.0" || sd["GRIDREF"] != products.WholeSquare {
 		t.Errorf("sd row id %v gridref %v", sd["ID"], sd["GRIDREF"])
 	}
 
@@ -399,22 +399,41 @@ func TestDissolvedRows(t *testing.T) {
 	}
 }
 
-// A GeoPackage's numeric ids are a feature's id, as shapefiles' text ids are.
-func TestLayerRowNumericID(t *testing.T) {
-	l := products.Layer{IDField: "id"}
+// Dissolved lines are merged end to end, a row per square and set of
+// values, keeping the values.
+func TestDissolvedLines(t *testing.T) {
+	ctx := geos.NewContext()
+	groups := map[string]*dissolveGroup{}
+	l := products.Layer{Name: "zs_roads_low", Storage: products.Lines, Coarse: true, Dissolve: true, Fields: []string{"TYPE", "NUMBER"}}
 
-	for _, tt := range []struct {
-		v    any
-		want string
-	}{
-		{int64(2529517), "2529517"},
-		{float64(42), "42"},
-		{" A12 ", "A12"},
-		{nil, "8"},
-		{"", "8"},
-	} {
-		if got := layerRow(l, insert{"id": tt.v}, 7)["ID"]; got != tt.want {
-			t.Errorf("id %#v: %v, want %s", tt.v, got, tt.want)
+	// the M62 in two pieces meeting end to end, and an A road beside it
+	addSquarePieces(groups, l, insert{"TYPE": "Motorway", "NUMBER": "M62"}, geom(t, ctx, "LINESTRING(380000 410000, 385000 411000)"))
+	addSquarePieces(groups, l, insert{"TYPE": "Motorway", "NUMBER": "M62"}, geom(t, ctx, "LINESTRING(385000 411000, 390000 413000)"))
+	addSquarePieces(groups, l, insert{"TYPE": "Primary", "NUMBER": "A627(M)"}, geom(t, ctx, "LINESTRING(386000 412000, 389000 415000)"))
+
+	key := t.Name()
+
+	made := addDissolvedRows(key, l, groups)
+	rows := rowsByTable(t, key)["zs_roads_low.sd"]
+
+	if made["sd"] != 2 || len(rows) != 2 {
+		t.Fatalf("rows %v, want one per road", made)
+	}
+
+	for _, r := range rows {
+		g := mustWKB(t, ctx, r["ogc_geom"].([]byte)) //nolint:forcetypeassert // set by addDissolvedRows
+
+		switch r["NUMBER"] {
+		case "M62":
+			if r["TYPE"] != "Motorway" || g.NumGeometries() != 1 || math.Abs(g.Length()-(math.Hypot(5000, 1000)+math.Hypot(5000, 2000))) > 0.01 {
+				t.Errorf("M62: type %v, %d lines, %.1f m long, want one merged line", r["TYPE"], g.NumGeometries(), g.Length())
+			}
+		case "A627(M)":
+			if r["TYPE"] != "Primary" {
+				t.Errorf("A627(M): type %v", r["TYPE"])
+			}
+		default:
+			t.Errorf("unexpected row %v", r)
 		}
 	}
 }

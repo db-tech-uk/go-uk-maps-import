@@ -70,11 +70,12 @@ are split into layers by the zooms they are drawn at, so a tile of the whole
 country reads few features:
 
 - **Kept in 100 km squares**, for zooms out: national parks, boundaries, and
-  the National classes of surface water, woodland, urban areas and
-  waterlines (with Regional waterlines).
+  the National classes of surface water, woodland and urban areas
+  (simplified to 50 m) and of waterlines (with Regional, simplified to 25 m).
 - **Low zoom copies**: `zoomstack_land_low` (land joined into one area per
-  100 km square and simplified to 100 m) and `zoomstack_roads_national_low`
-  (simplified to 50 m).
+  100 km square, simplified to 100 m), `zoomstack_roads_national_low` (roads
+  merged into lines per square by class, number and level, simplified to
+  50 m) and `zoomstack_boundaries_low` (simplified to 50 m).
 - **`zoomstack_names_major`** (countries, capitals, cities, towns, national
   parks) apart from the other names.
 - Everything else as District is, by 10 km sub-square; areas (land, woodland,
