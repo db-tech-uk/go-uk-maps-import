@@ -27,6 +27,11 @@ const (
 	// Polygons stores each feature's whole geometry once in every 100 km
 	// square its bounding box touches, for uses that need areas.
 	Polygons
+	// Areas stores each area clipped to each 10 km sub-square it covers, as
+	// the filled piece within it: drawn filled, the pieces make the whole
+	// area, and large areas, such as land, are not copied into every
+	// sub-square their bounding box touches.
+	Areas
 )
 
 // WholeSquare is the GRIDREF of a row that covers its whole 100 km square,
@@ -54,6 +59,27 @@ type Layer struct {
 	IDField string
 
 	Storage Storage
+
+	// Table is, for a product published as a GeoPackage, the table the layer
+	// is read from; Source is then the GeoPackage file. Where, if set, is an
+	// SQL condition choosing the table's rows for the layer, as a table
+	// split into layers by class.
+	Table, Where string
+
+	// Coarse clips Lines and Areas to whole 100 km squares (GRIDREF
+	// WholeSquare) rather than 10 km sub-squares: for layers drawn when
+	// zoomed out, whose tiles would otherwise read thousands of pieces.
+	Coarse bool
+
+	// Simplify, if more than 0, simplifies each feature to this tolerance
+	// in metres, keeping its topology: for copies drawn only when zoomed
+	// out, where finer detail is under a pixel.
+	Simplify float64
+
+	// Dissolve, for coarse Areas, joins every feature's piece in a square
+	// into one area before it is simplified and stored: a row per square,
+	// for areas cut into many pieces, such as land, drawn zoomed out.
+	Dissolve bool
 }
 
 // IsPattern says whether the layer's Source is a pattern of file names
@@ -97,6 +123,7 @@ const (
 	BoundaryLine = "boundaryline"
 	OpenRivers   = "openrivers"
 	OpenMapLocal = "openmaplocal"
+	Zoomstack    = "zoomstack"
 )
 
 // Download formats and source fields named more than once.
@@ -111,6 +138,8 @@ const (
 	fieldFeatCode   = "FEATCODE"
 	fieldClass      = "CLASSIFICA"
 	fieldDistName   = "DISTNAME"
+	fieldType       = "TYPE"
+	fieldName1      = "NAME1"
 )
 
 // Default is the products worked on when none are named.
@@ -133,8 +162,8 @@ var all = map[string]Product{
 		Layers: []Layer{{
 			Name:    OpenRivers + "_watercourse_link",
 			Source:  "data/WatercourseLink.shp",
-			Fields:  []string{"NAME1", "FORM", "FICTITIOUS"},
-			Map:     map[string]string{"NAME1": "name1", "FORM": "form", "FICTITIOUS": "fictitious"},
+			Fields:  []string{fieldName1, "FORM", "FICTITIOUS"},
+			Map:     map[string]string{fieldName1: "name1", "FORM": "form", "FICTITIOUS": "fictitious"},
 			IDField: "identifier",
 			Storage: Whole,
 		}},
@@ -143,6 +172,11 @@ var all = map[string]Product{
 		ID: OpenMapLocal, Name: "OS OpenMap Local",
 		Download: Download{Product: "OpenMapLocal", Format: formatShapefile},
 		Layers:   openMapLocalLayers(),
+	},
+	Zoomstack: {
+		ID: Zoomstack, Name: "OS Open Zoomstack",
+		Download: Download{Product: "OpenZoomstack", Format: "GeoPackage", Area: "GB"},
+		Layers:   zoomstackLayers(),
 	},
 }
 
@@ -224,7 +258,7 @@ func openMapLocalLayers() []Layer {
 		fields     []string
 	}{
 		{"building", "Building", nil},
-		{"car_charging_point", "CarChargingPoint", []string{"TYPE", "RATEDVOLT", "CHARGEMETH"}},
+		{"car_charging_point", "CarChargingPoint", []string{fieldType, "RATEDVOLT", "CHARGEMETH"}},
 		{"electricity_transmission_line", "ElectricityTransmissionLine", nil},
 		{"foreshore", "Foreshore", nil},
 		{"functional_site", "FunctionalSite", []string{fieldDistName, "SITETHEME", fieldClass}},
@@ -266,6 +300,105 @@ func openMapLocalLayers() []Layer {
 	}
 
 	return out
+}
+
+// zoomstackLayers are Zoomstack's layers, read from the tables of its
+// GeoPackage. OS's Road style draws each table's classes at their own zooms,
+// so a table is split into layers by the zooms they are drawn at: those
+// drawn when zoomed out are kept in 100 km squares (Coarse), and land and
+// national roads, drawn at every zoom, have simplified copies for zoomed
+// out (_low), so a tile of the whole country reads few features.
+func zoomstackLayers() []Layer {
+	typ := func(classes ...string) string {
+		return "type IN ('" + strings.Join(classes, "', '") + "')"
+	}
+
+	// a layer: the table it is read from, and a suffix naming the part of
+	// the table it holds, if it holds part
+	type spec struct {
+		table, suffix, where string
+		fields               []string
+		storage              Storage
+		coarse, dissolve     bool
+		simplify             float64
+	}
+
+	roads := []string{fieldType, fieldName, "NUMBER", "LEVEL"}
+	typed := []string{fieldType}
+	names := []string{fieldType, fieldName1}
+	major := typ("Country", "Capital", "City", "Town", "National Park")
+
+	const (
+		land, woodland, water, urban = "land", "woodland", "surfacewater", "urban_areas"
+		nationalRoads, waterlines    = "roads_national", "waterlines"
+		national, regional, local    = "_national", "_regional", "_local"
+	)
+
+	specs := []spec{
+		{table: "airports", fields: []string{fieldName}, storage: Whole},
+		{table: "boundaries", fields: typed, storage: Lines, coarse: true},
+		{table: "contours", fields: []string{fieldType, "HEIGHT"}, storage: Lines},
+		{table: "district_buildings", storage: Whole},
+		{table: "local_buildings", storage: Whole},
+		{table: "etl", storage: Whole},
+		{table: "foreshore", storage: Areas},
+		{table: "greenspace", fields: typed, storage: Whole},
+		{table: "sites", fields: typed, storage: Whole},
+		{table: "rail", fields: typed, storage: Lines},
+		{table: "railway_stations", fields: []string{fieldType, fieldName}, storage: Whole},
+		{table: "national_parks", storage: Areas, coarse: true},
+
+		{table: land, storage: Areas},
+		{table: land, suffix: "_low", storage: Areas, coarse: true, dissolve: true, simplify: 100},
+
+		{table: "names", suffix: "_major", where: major, fields: names, storage: Whole},
+		{table: "names", where: "NOT " + major, fields: names, storage: Whole},
+
+		{table: nationalRoads, suffix: "_low", fields: roads, storage: Lines, coarse: true, simplify: 50},
+		{table: nationalRoads, fields: roads, storage: Lines},
+		{table: "roads_regional", fields: roads, storage: Lines},
+		{table: "roads_local", fields: roads, storage: Lines},
+
+		{table: water, suffix: national, where: typ("National"), storage: Areas, coarse: true},
+		{table: water, suffix: regional, where: typ("Regional"), storage: Areas},
+		{table: water, suffix: local, where: typ("Local"), storage: Areas},
+
+		{table: woodland, suffix: national, where: typ("National"), storage: Areas, coarse: true},
+		{table: woodland, suffix: regional, where: typ("Regional"), storage: Areas},
+		{table: woodland, suffix: local, where: typ("Local"), storage: Areas},
+
+		{table: urban, suffix: national, where: typ("National"), storage: Areas, coarse: true},
+		{table: urban, suffix: regional, where: typ("Regional"), storage: Areas},
+
+		{table: waterlines, suffix: national, where: typ("National", "Regional"), fields: typed, storage: Lines, coarse: true},
+		{table: waterlines, suffix: "_district", where: typ("District"), fields: typed, storage: Lines},
+		{table: waterlines, suffix: local, where: typ("Local", "MHW", "MLW"), fields: typed, storage: Lines},
+	}
+
+	layers := make([]Layer, 0, len(specs))
+
+	for _, sp := range specs {
+		m := make(map[string]string, len(sp.fields))
+		for _, f := range sp.fields {
+			m[f] = strings.ToLower(f)
+		}
+
+		layers = append(layers, Layer{
+			Name:     Zoomstack + "_" + sp.table + sp.suffix,
+			Source:   "*.gpkg",
+			Table:    sp.table,
+			Where:    sp.where,
+			Fields:   sp.fields,
+			Map:      m,
+			IDField:  "id",
+			Storage:  sp.storage,
+			Coarse:   sp.coarse,
+			Simplify: sp.simplify,
+			Dissolve: sp.dissolve,
+		})
+	}
+
+	return layers
 }
 
 // IDs is every product id, sorted.

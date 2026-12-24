@@ -18,6 +18,7 @@ import (
 	"github.com/db-tech-uk/shapefile"
 	"github.com/twpayne/go-geos"
 
+	"go-uk-maps-import/geopackage"
 	"go-uk-maps-import/products"
 	"go-uk-maps-import/rates"
 )
@@ -105,7 +106,12 @@ func importLayer(config Config, l products.Layer, paths []string) (rates.RateInf
 	records := 0
 
 	for _, path := range paths {
-		n, err := importLayerFile(config, l, path, rows)
+		importFile := importLayerFile
+		if l.Table != "" {
+			importFile = importGeoPackageLayer
+		}
+
+		n, err := importFile(config, l, path, rows)
 		if err != nil {
 			return rates.RateInfo{}, err
 		}
@@ -184,7 +190,9 @@ func importLayerFile(config Config, l products.Layer, path string, rows map[stri
 		case products.Polygons:
 			made = addPolygonRows(key, l.Name, row, g, wkb)
 		case products.Lines:
-			made = addLineRows(key, l.Name, row, g)
+			made = addLineRows(key, l.Name, row, g, l.Coarse)
+		case products.Areas:
+			made = addAreaRows(key, l.Name, row, g, l.Coarse)
 		}
 
 		for sq, c := range made {
@@ -201,14 +209,302 @@ func importLayerFile(config Config, l products.Layer, path string, rows map[stri
 	return n, nil
 }
 
+// importGeoPackageLayer imports a layer from its GeoPackage table, adding the
+// rows it makes to rows, by square, and returning its number of features.
+func importGeoPackageLayer(config Config, l products.Layer, path string, rows map[string]int) (int, error) {
+	f, err := geopackage.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+
+	t, err := f.Table(l.Table)
+	if err != nil {
+		return 0, err
+	}
+
+	total, err := t.Count(l.Where)
+	if err != nil {
+		return 0, err
+	}
+
+	logger.Log(logger.LVL_APP, fmt.Sprintf("Importing %v [%v features] from %v table %v", l.Name, total, filepath.Base(path), l.Table))
+
+	ctx := geos.NewContext()
+	key := l.Name // the batched inserts' key
+	ids := map[string]bool{}
+	n := 0
+
+	// dissolved layers: each square's pieces, joined when the table is read
+	var dissolved map[string][]*geos.Geom
+	if l.Dissolve {
+		dissolved = map[string][]*geos.Geom{}
+	}
+
+	err = t.Each(l.Where, func(attrs map[string]any, wkb []byte) error {
+		row := layerRow(l, attrs, n)
+		row["ID"] = uniqueID(ids, fmt.Sprint(row["ID"]), n)
+
+		g, err := ctx.NewGeomFromWKB(wkb)
+		if err != nil {
+			return fmt.Errorf("%v feature %d: %w", l.Table, n+1, err)
+		}
+
+		n++
+
+		if dissolved != nil {
+			addSquarePieces(dissolved, g)
+
+			return nil
+		}
+
+		if l.Simplify > 0 {
+			g = g.TopologyPreserveSimplify(l.Simplify)
+		}
+
+		// stored as 2D WKB, whatever the GeoPackage holds
+		flat := g.ToWKB()
+
+		var made map[string]int
+
+		switch l.Storage {
+		case products.Whole:
+			made = addWholeRows(key, l.Name, row, g, flat)
+		case products.Polygons:
+			made = addPolygonRows(key, l.Name, row, g, flat)
+		case products.Lines:
+			made = addLineRows(key, l.Name, row, g, l.Coarse)
+		case products.Areas:
+			made = addAreaRows(key, l.Name, row, g, l.Coarse)
+		}
+
+		for sq, c := range made {
+			rows[sq] += c
+		}
+
+		if n%chunkSize == 0 {
+			runInserts(config.DB.StorageEngine, key)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return n, err
+	}
+
+	for sq, c := range addDissolvedRows(key, l, dissolved) {
+		rows[sq] += c
+	}
+
+	runInserts(config.DB.StorageEngine, key)
+
+	return n, nil
+}
+
+// addSquarePieces adds an area's piece in each 100 km square it covers to
+// pieces, by square, for dissolving.
+func addSquarePieces(pieces map[string][]*geos.Geom, g *geos.Geom) {
+	if !g.IsValid() {
+		g = g.MakeValid()
+	}
+
+	for square := range nationalgrid.GetSubSquares(g.Bounds()) {
+		minX, minY, ok := squareOrigin(square)
+		if !ok {
+			continue
+		}
+
+		if piece := polygonal(g.ClipByRect(minX, minY, minX+nationalgrid.SquareSize, minY+nationalgrid.SquareSize)); piece != nil {
+			pieces[square] = append(pieces[square], piece)
+		}
+	}
+}
+
+// addDissolvedRows stores each square's pieces joined into one area,
+// simplified to the layer's tolerance: a row per square, whose id is the
+// square's letters.
+func addDissolvedRows(key string, l products.Layer, pieces map[string][]*geos.Geom) map[string]int {
+	made := map[string]int{}
+	batch := loadBatchInserts(key)
+
+	for square, ps := range pieces {
+		area := collect(geos.TypeIDGeometryCollection, ps).UnaryUnion()
+		if l.Simplify > 0 {
+			area = area.TopologyPreserveSimplify(l.Simplify)
+		}
+
+		area = polygonal(area)
+		if area == nil {
+			continue
+		}
+
+		r := insert{"ID": strings.ToUpper(square), "GRIDREF": products.WholeSquare, "ogc_geom": area.ToWKB()}
+		for _, f := range l.Fields {
+			r[f] = nil
+		}
+
+		k := l.Name + "." + square
+		batch[k] = append(batch[k], r)
+		made[square]++
+	}
+
+	saveBatchInserts(key, batch)
+
+	return made
+}
+
+// addWholeRows stores a feature's whole geometry in each 10 km sub-square
+// its bounding box touches, as District's features are stored.
+func addWholeRows(key, layer string, row insert, g *geos.Geom, wkb []byte) map[string]int {
+	made := map[string]int{}
+	batch := loadBatchInserts(key)
+
+	for square, subs := range nationalgrid.GetSubSquares(g.Bounds()) {
+		k := layer + "." + square
+
+		for _, sub := range subs {
+			r := clone(row)
+			r["GRIDREF"] = sub
+			r["ogc_geom"] = wkb
+
+			batch[k] = append(batch[k], r)
+			made[square]++
+		}
+	}
+
+	saveBatchInserts(key, batch)
+
+	return made
+}
+
+// addAreaRows stores an area clipped to each 10 km sub-square it covers (to
+// each 100 km square if coarse), as the filled piece within it: a row per
+// piece, whose id is the feature's id and the square (and sub-square).
+// Pieces are clipped to the squares exactly, so together they make the
+// whole area; squares the area's bounding box touches but the area does not
+// reach get no row.
+func addAreaRows(key, layer string, row insert, g *geos.Geom, coarse bool) map[string]int {
+	made := map[string]int{}
+	batch := loadBatchInserts(key)
+
+	if !g.IsValid() {
+		g = g.MakeValid()
+	}
+
+	for square, subs := range nationalgrid.GetSubSquares(g.Bounds()) {
+		minX, minY, ok := squareOrigin(square)
+		if !ok {
+			continue
+		}
+
+		inSquare := polygonal(g.ClipByRect(minX, minY, minX+nationalgrid.SquareSize, minY+nationalgrid.SquareSize))
+		if inSquare == nil {
+			continue
+		}
+
+		k := layer + "." + square
+
+		if coarse {
+			r := clone(row)
+			r["ID"] = fmt.Sprintf("%v.%s", row["ID"], strings.ToUpper(square))
+			r["GRIDREF"] = products.WholeSquare
+			r["ogc_geom"] = inSquare.ToWKB()
+
+			batch[k] = append(batch[k], r)
+			made[square]++
+
+			continue
+		}
+
+		for _, sub := range subs {
+			sx := minX + float64(sub/10)*nationalgrid.SubSquareSize
+			sy := minY + float64(sub%10)*nationalgrid.SubSquareSize
+
+			piece := polygonal(inSquare.ClipByRect(sx, sy, sx+nationalgrid.SubSquareSize, sy+nationalgrid.SubSquareSize))
+			if piece == nil {
+				continue
+			}
+
+			r := clone(row)
+			r["ID"] = fmt.Sprintf("%v.%s%02d", row["ID"], strings.ToUpper(square), sub)
+			r["GRIDREF"] = sub
+			r["ogc_geom"] = piece.ToWKB()
+
+			batch[k] = append(batch[k], r)
+			made[square]++
+		}
+	}
+
+	saveBatchInserts(key, batch)
+
+	return made
+}
+
+// polygonal is the polygons of g, with any area, as one geometry, or nil if
+// it has none: clipping an area to a rectangle can leave lines and points
+// along the rectangle's edge, which are not part of the area.
+func polygonal(g *geos.Geom) *geos.Geom {
+	if g == nil || g.IsEmpty() {
+		return nil
+	}
+
+	var polys []*geos.Geom
+
+	var gather func(*geos.Geom)
+	gather = func(g *geos.Geom) {
+		switch g.TypeID() {
+		case geos.TypeIDPolygon:
+			if g.Area() > 0 {
+				polys = append(polys, g.Clone())
+			}
+		case geos.TypeIDMultiPolygon, geos.TypeIDGeometryCollection:
+			for i := range g.NumGeometries() {
+				gather(g.Geometry(i))
+			}
+		case geos.TypeIDPoint, geos.TypeIDLineString, geos.TypeIDLinearRing, geos.TypeIDMultiPoint, geos.TypeIDMultiLineString:
+			// left along a clipping edge: not part of the area
+		}
+	}
+
+	gather(g)
+
+	switch len(polys) {
+	case 0:
+		return nil
+	case 1:
+		return polys[0]
+	}
+
+	return collect(geos.TypeIDMultiPolygon, polys)
+}
+
+// collect makes a collection of geometries that may come from different
+// GEOS contexts, which a collection cannot mix: each is copied into a new
+// context first.
+func collect(typeID geos.TypeID, geoms []*geos.Geom) *geos.Geom {
+	ctx := geos.NewContext()
+	own := make([]*geos.Geom, 0, len(geoms))
+
+	for _, g := range geoms {
+		c, err := ctx.NewGeomFromWKB(g.ToWKB())
+		if err != nil {
+			continue // a geometry GEOS made is always readable
+		}
+
+		own = append(own, c)
+	}
+
+	return ctx.NewCollection(typeID, own)
+}
+
 // layerRow is a record's columns: its id, and each of the layer's fields
 // from the source field mapped to it, or NULL.
 func layerRow(l products.Layer, attrs insert, n int) insert {
 	row := insert{}
 
 	id := strconv.Itoa(n + 1)
-	if v, ok := attrs[l.IDField].(string); ok && l.IDField != "" && strings.TrimSpace(v) != "" {
-		id = strings.TrimSpace(v)
+	if v := idText(attrs[l.IDField]); l.IDField != "" && v != "" {
+		id = v
 	}
 
 	row["ID"] = id
@@ -224,6 +520,21 @@ func layerRow(l products.Layer, attrs insert, n int) insert {
 	}
 
 	return row
+}
+
+// idText is an id field's value as text: shapefiles hold ids as text, and
+// GeoPackages often as numbers. Empty for no value.
+func idText(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 // uniqueID is a feature's id, made unique within its layer: a source id seen
@@ -262,9 +573,10 @@ func addPolygonRows(key, layer string, row insert, g *geos.Geom, wkb []byte) map
 }
 
 // addLineRows stores a feature's outline, or a line feature itself, clipped to
-// each 10 km sub-square it crosses: a row per line piece, whose id is the
-// feature's id, the square and sub-square, and the piece's number there.
-func addLineRows(key, layer string, row insert, g *geos.Geom) map[string]int {
+// each 10 km sub-square it crosses (each 100 km square if coarse): a row per
+// line piece, whose id is the feature's id, the square and sub-square, and
+// the piece's number there.
+func addLineRows(key, layer string, row insert, g *geos.Geom, coarse bool) map[string]int {
 	made := map[string]int{}
 	batch := loadBatchInserts(key)
 
@@ -282,6 +594,21 @@ func addLineRows(key, layer string, row insert, g *geos.Geom) map[string]int {
 		// clip to the square first, so each sub-square clips a smaller piece
 		inSquare := clip(outline, minX, minY, nationalgrid.SquareSize)
 		if inSquare == nil || inSquare.IsEmpty() {
+			continue
+		}
+
+		if coarse {
+			for i, line := range lineParts(inSquare) {
+				r := clone(row)
+				r["ID"] = fmt.Sprintf("%v.%s.%d", row["ID"], strings.ToUpper(square), i)
+				r["GRIDREF"] = products.WholeSquare
+				r["ogc_geom"] = line.ToWKB()
+
+				k := layer + "." + square
+				batch[k] = append(batch[k], r)
+				made[square]++
+			}
+
 			continue
 		}
 

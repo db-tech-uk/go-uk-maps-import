@@ -39,12 +39,12 @@ func TestParse(t *testing.T) {
 }
 
 func TestParseUnknown(t *testing.T) {
-	_, err := Parse("boundaryline,zoomstack")
+	_, err := Parse("boundaryline,openroads")
 	if !errors.Is(err, ErrUnknown) {
 		t.Fatalf("error %v, want ErrUnknown", err)
 	}
 
-	for _, want := range append([]string{`"zoomstack"`}, IDs()...) {
+	for _, want := range append([]string{`"openroads"`}, IDs()...) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not mention %s", err, want)
 		}
@@ -110,8 +110,8 @@ func TestBoundaryLine(t *testing.T) {
 			lines++
 		case Polygons:
 			polygons++
-		case Whole:
-			t.Errorf("%s is stored whole per sub-square, which would copy large areas many times", l.Name)
+		case Whole, Areas:
+			t.Errorf("%s is stored as %v, not as Boundary-Line's outlines and polygons", l.Name, l.Storage)
 		}
 	}
 
@@ -205,5 +205,75 @@ func TestIsPattern(t *testing.T) {
 		if got := (Layer{Source: src}).IsPattern(); got != want {
 			t.Errorf("%q: IsPattern %v, want %v", src, got, want)
 		}
+	}
+}
+
+// Zoomstack's layers come from its GeoPackage's tables, split by the zooms
+// their classes are drawn at; those drawn zoomed out are kept in 100 km
+// squares, and land and national roads have simplified copies for them.
+func TestZoomstack(t *testing.T) {
+	p, ok := Get(Zoomstack)
+	if !ok {
+		t.Fatal("no zoomstack product")
+	}
+
+	if p.Download.Product != "OpenZoomstack" || p.Download.Format != "GeoPackage" || p.Download.Area != "GB" {
+		t.Errorf("download %+v, want the GB GeoPackage", p.Download)
+	}
+
+	tables := map[string]bool{}
+	byName := map[string]Layer{}
+
+	for _, l := range p.Layers {
+		byName[strings.TrimPrefix(l.Name, Zoomstack+"_")] = l
+		tables[l.Table] = true
+
+		if l.Table == "" || l.Source != "*.gpkg" || l.IDField != "id" {
+			t.Errorf("%s: table %q source %q id %q, want a GeoPackage table by id", l.Name, l.Table, l.Source, l.IDField)
+		}
+
+		if l.Dissolve && (!l.Coarse || l.Storage != Areas) {
+			t.Errorf("%s dissolves, but is not coarse areas", l.Name)
+		}
+	}
+
+	// every one of the GeoPackage's 21 tables is read
+	if len(tables) != 21 {
+		t.Errorf("%d tables read, want 21", len(tables))
+	}
+
+	for name, want := range map[string]struct {
+		storage          Storage
+		coarse, dissolve bool
+	}{
+		"land":                  {Areas, false, false},
+		"land_low":              {Areas, true, true},
+		"roads_national_low":    {Lines, true, false},
+		"roads_local":           {Lines, false, false},
+		"surfacewater_national": {Areas, true, false},
+		"woodland_local":        {Areas, false, false},
+		"names_major":           {Whole, false, false},
+		"local_buildings":       {Whole, false, false},
+		"boundaries":            {Lines, true, false},
+	} {
+		l, ok := byName[name]
+		if !ok {
+			t.Errorf("no layer %s", name)
+
+			continue
+		}
+
+		if l.Storage != want.storage || l.Coarse != want.coarse || l.Dissolve != want.dissolve {
+			t.Errorf("%s: storage %v coarse %v dissolve %v, want %+v", name, l.Storage, l.Coarse, l.Dissolve, want)
+		}
+	}
+
+	if byName["land_low"].Simplify <= 0 || byName["roads_national_low"].Simplify <= 0 || byName["roads_national"].Simplify != 0 {
+		t.Error("only the low zoom copies are simplified")
+	}
+
+	// a table split by class takes each of its rows once
+	if !strings.HasPrefix(byName["names"].Where, "NOT ") || strings.TrimPrefix(byName["names"].Where, "NOT ") != byName["names_major"].Where {
+		t.Errorf("names %q and names_major %q do not split the table", byName["names"].Where, byName["names_major"].Where)
 	}
 }
