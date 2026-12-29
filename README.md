@@ -39,7 +39,7 @@ importer works on District alone, as it always has.
 | `openmaplocal` | OpenMap Local, a download per 100 km square | `openmaplocal_<layer>`: District's layers (less administrative boundaries, ornaments and spot heights) plus `important_building` and `car_charging_point`, stored as District's are |
 | `zoomstack` | Open Zoomstack, one GeoPackage for GB | `zoomstack_<table>[_part]`: its 21 tables, read from the GeoPackage, split by the zooms OS's Road style draws their classes at (see below) |
 | `opengreenspace` | Open Greenspace, one GeoPackage for GB | `opengreenspace_site`: sites' outlines clipped to 10 km squares, and `opengreenspace_site_polygon`: sites clipped to 10 km squares as filled pieces, each with its function (as `SITE_FUNCTION`, since MySQL will not take `FUNCTION` as a column name) and first name; `opengreenspace_access_point`: entrances, with their access type and site |
-| `builtupareas` | Open Built Up Areas, one GeoPackage for GB | `builtupareas_built_up_area` and `builtupareas_built_up_area_polygon`: the official built-up areas' outlines and filled pieces, as Greenspace's sites, with name and area in hectares |
+| `builtupareas` | Open Built Up Areas, one GeoPackage for GB | `builtupareas_built_up_area` and `builtupareas_built_up_area_polygon`: the official built-up areas' outlines and filled pieces, as Greenspace's sites, with name and area in hectares; `builtupareas_built_up_area_low[_polygon]`: the same in 100 km squares, simplified to 20 m, for zooms 8 to 10 |
 
 OpenMap Local is about 19 GB for Great Britain, as measured by a test import
 of two squares. Each of its layers is imported from that layer's file in
