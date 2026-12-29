@@ -2,7 +2,10 @@ package types
 
 //nolint:goconst
 var FieldTypes = map[string]string{
-	"ID":         "varchar(36) NOT NULL",
+	// 64: room for a clipped piece's id, <id>.<square><sub-square>.<n>, of a
+	// feature whose own id is a 36 character UUID (OS Open Greenspace);
+	// tables made before keep their width
+	"ID":         "varchar(64) NOT NULL",
 	"GRIDREF":    "smallint NOT NULL",
 	"FEATCODE":   "double precision DEFAULT NULL",
 	"CLASSIFICA": "varchar(255) DEFAULT NULL",
@@ -37,4 +40,12 @@ var FieldTypes = map[string]string{
 	// Zoomstack (TYPE, NAME, NAME1 and HEIGHT are shared)
 	"NUMBER": "varchar(20) DEFAULT NULL",
 	"LEVEL":  "smallint DEFAULT NULL",
+
+	// Open Greenspace (NAME1 is shared)
+	"FUNCTION":    "varchar(50) DEFAULT NULL",
+	"ACCESS_TYPE": "varchar(30) DEFAULT NULL",
+	"SITE":        "varchar(36) DEFAULT NULL",
+
+	// Open Built Up Areas (NAME1 is shared)
+	"AREA_HA": "double precision DEFAULT NULL",
 }

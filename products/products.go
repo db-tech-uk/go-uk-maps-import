@@ -126,22 +126,27 @@ const (
 	OpenRivers   = "openrivers"
 	OpenMapLocal = "openmaplocal"
 	Zoomstack    = "zoomstack"
+
+	OpenGreenspace = "opengreenspace"
+	BuiltUpAreas   = "builtupareas"
 )
 
 // Download formats and source fields named more than once.
 const (
-	formatShapefile = "ESRI® Shapefile"
-	fieldAreaCode   = "AREA_CODE"
-	fieldPolygonID  = "POLYGON_ID"
-	fieldCode       = "CODE"
-	fieldName       = "NAME"
-	fieldDesc       = "DESCRIPTIO"
-	fieldID         = "ID"
-	fieldFeatCode   = "FEATCODE"
-	fieldClass      = "CLASSIFICA"
-	fieldDistName   = "DISTNAME"
-	fieldType       = "TYPE"
-	fieldName1      = "NAME1"
+	formatShapefile  = "ESRI® Shapefile"
+	formatGeoPackage = "GeoPackage"
+	gpkgFiles        = "*.gpkg" // a GeoPackage product's file, wherever its download puts it
+	fieldAreaCode    = "AREA_CODE"
+	fieldPolygonID   = "POLYGON_ID"
+	fieldCode        = "CODE"
+	fieldName        = "NAME"
+	fieldDesc        = "DESCRIPTIO"
+	fieldID          = "ID"
+	fieldFeatCode    = "FEATCODE"
+	fieldClass       = "CLASSIFICA"
+	fieldDistName    = "DISTNAME"
+	fieldType        = "TYPE"
+	fieldName1       = "NAME1"
 )
 
 // Default is the products worked on when none are named.
@@ -177,8 +182,18 @@ var all = map[string]Product{
 	},
 	Zoomstack: {
 		ID: Zoomstack, Name: "OS Open Zoomstack",
-		Download: Download{Product: "OpenZoomstack", Format: "GeoPackage", Area: "GB"},
+		Download: Download{Product: "OpenZoomstack", Format: formatGeoPackage, Area: "GB"},
 		Layers:   zoomstackLayers(),
+	},
+	OpenGreenspace: {
+		ID: OpenGreenspace, Name: "OS Open Greenspace",
+		Download: Download{Product: "OpenGreenspace", Format: formatGeoPackage, Area: "GB"},
+		Layers:   openGreenspaceLayers(),
+	},
+	BuiltUpAreas: {
+		ID: BuiltUpAreas, Name: "OS Open Built Up Areas",
+		Download: Download{Product: "BuiltUpAreas", Format: formatGeoPackage, Area: "GB"},
+		Layers:   builtUpAreasLayers(),
 	},
 }
 
@@ -391,7 +406,7 @@ func zoomstackLayers() []Layer {
 
 		layers = append(layers, Layer{
 			Name:     Zoomstack + "_" + sp.table + sp.suffix,
-			Source:   "*.gpkg",
+			Source:   gpkgFiles,
 			Table:    sp.table,
 			Where:    sp.where,
 			Fields:   sp.fields,
@@ -405,6 +420,78 @@ func zoomstackLayers() []Layer {
 	}
 
 	return layers
+}
+
+// areaLayers are an area table of a GeoPackage stored twice, as Boundary-Line's
+// areas are: its outlines clipped to the 10 km squares they cross (name), for
+// edges, and its areas clipped to each 10 km square as filled pieces
+// (name_polygon), for fills, so that no edge is drawn along a square's edge.
+// fields are the columns kept, each read from its lower case namesake unless
+// m names another.
+func areaLayers(name, table, id string, fields []string, m map[string]string) []Layer {
+	base := Layer{Source: gpkgFiles, Table: table, Fields: fields, Map: columnMap(fields, m), IDField: id}
+
+	outlines, areas := base, base
+	outlines.Name, outlines.Storage = name, Lines
+	areas.Name, areas.Storage = name+"_polygon", Areas
+
+	return []Layer{outlines, areas}
+}
+
+// columnMap reads each field from its lower case namesake, unless m names
+// another source column.
+func columnMap(fields []string, m map[string]string) map[string]string {
+	out := make(map[string]string, len(fields))
+	for _, f := range fields {
+		out[f] = strings.ToLower(f)
+		if src, ok := m[f]; ok {
+			out[f] = src
+		}
+	}
+
+	return out
+}
+
+// openGreenspaceLayers are OS Open Greenspace's two tables (GeoPackage, GB):
+//
+//   - greenspace_site: multipolygons, id, function (Play Space, Religious
+//     Grounds, Public Park Or Garden, Playing Field, Other Sports Facility,
+//     Allotments Or Community Growing Spaces, Cemetery, Tennis Court, Bowling
+//     Green, Golf Course) and distinctive_name_1 to 4;
+//   - access_point: points, id, access_type (Pedestrian, Motor Vehicle And
+//     Pedestrian, Motor Vehicle) and ref_to_greenspace_site.
+//
+// Sites are stored as outlines and filled pieces (see areaLayers), entrances
+// whole.
+func openGreenspaceLayers() []Layer {
+	const (
+		function   = "FUNCTION"
+		accessType = "ACCESS_TYPE"
+		site       = "SITE"
+	)
+
+	layers := areaLayers(OpenGreenspace+"_site", "greenspace_site", "id",
+		[]string{function, fieldName1}, map[string]string{fieldName1: "distinctive_name_1"})
+
+	return append(layers, Layer{
+		Name:    OpenGreenspace + "_access_point",
+		Source:  gpkgFiles,
+		Table:   "access_point",
+		Fields:  []string{accessType, site},
+		Map:     columnMap([]string{accessType, site}, map[string]string{site: "ref_to_greenspace_site"}),
+		IDField: "id",
+		Storage: Whole,
+	})
+}
+
+// builtUpAreasLayers are OS Open Built Up Areas' official built-up areas
+// (GeoPackage, GB, table os_open_built_up_areas: multipolygons, gsscode,
+// name1_text, name2_text, areahectares), stored as outlines and filled pieces
+// (see areaLayers). Its two other tables, the built-up and non-built-up
+// extents within each area, are not imported.
+func builtUpAreasLayers() []Layer {
+	return areaLayers(BuiltUpAreas+"_built_up_area", "os_open_built_up_areas", "gsscode",
+		[]string{fieldName1, "AREA_HA"}, map[string]string{fieldName1: "name1_text", "AREA_HA": "areahectares"})
 }
 
 // IDs is every product id, sorted.

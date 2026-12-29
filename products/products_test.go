@@ -3,6 +3,7 @@ package products
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -282,5 +283,69 @@ func TestZoomstack(t *testing.T) {
 	// a table split by class takes each of its rows once
 	if !strings.HasPrefix(byName["names"].Where, "NOT ") || strings.TrimPrefix(byName["names"].Where, "NOT ") != byName["names_major"].Where {
 		t.Errorf("names %q and names_major %q do not split the table", byName["names"].Where, byName["names_major"].Where)
+	}
+}
+
+// Greenspace's sites are stored as outlines and filled pieces with their
+// function, and its entrances whole with their type; Built Up Areas' areas as
+// outlines and filled pieces with their name.
+func TestGreenspaceAndBuiltUpAreas(t *testing.T) {
+	for _, tt := range []struct {
+		id, product string
+		layers      map[string]Storage
+		table       map[string]string
+		fields      map[string][]string
+	}{
+		{
+			OpenGreenspace, "OpenGreenspace",
+			map[string]Storage{"opengreenspace_site": Lines, "opengreenspace_site_polygon": Areas, "opengreenspace_access_point": Whole},
+			map[string]string{"opengreenspace_site": "greenspace_site", "opengreenspace_site_polygon": "greenspace_site", "opengreenspace_access_point": "access_point"},
+			map[string][]string{"opengreenspace_site": {"FUNCTION", fieldName1}, "opengreenspace_site_polygon": {"FUNCTION", fieldName1}, "opengreenspace_access_point": {"ACCESS_TYPE", "SITE"}},
+		},
+		{
+			BuiltUpAreas, "BuiltUpAreas",
+			map[string]Storage{"builtupareas_built_up_area": Lines, "builtupareas_built_up_area_polygon": Areas},
+			map[string]string{"builtupareas_built_up_area": "os_open_built_up_areas", "builtupareas_built_up_area_polygon": "os_open_built_up_areas"},
+			map[string][]string{"builtupareas_built_up_area": {fieldName1, "AREA_HA"}, "builtupareas_built_up_area_polygon": {fieldName1, "AREA_HA"}},
+		},
+	} {
+		p, ok := Get(tt.id)
+		if !ok {
+			t.Fatalf("no %s product", tt.id)
+		}
+
+		if p.Download.Product != tt.product || p.Download.Format != "GeoPackage" || p.Download.Area != "GB" {
+			t.Errorf("%s download %+v, want %s's GB GeoPackage", tt.id, p.Download, tt.product)
+		}
+
+		if len(p.Layers) != len(tt.layers) {
+			t.Errorf("%s has %d layers, want %d", tt.id, len(p.Layers), len(tt.layers))
+		}
+
+		for _, l := range p.Layers {
+			want, ok := tt.layers[l.Name]
+			if !ok {
+				t.Errorf("%s: unexpected layer %s", tt.id, l.Name)
+				continue
+			}
+
+			if l.Storage != want || l.Table != tt.table[l.Name] || l.Source != "*.gpkg" || l.Coarse {
+				t.Errorf("%s: storage %v table %q source %q coarse %v, want %v from %q in the GeoPackage", l.Name, l.Storage, l.Table, l.Source, l.Coarse, want, tt.table[l.Name])
+			}
+
+			if !slices.Equal(l.Fields, tt.fields[l.Name]) {
+				t.Errorf("%s: fields %v, want %v", l.Name, l.Fields, tt.fields[l.Name])
+			}
+
+			for _, f := range l.Fields {
+				if l.Map[f] == "" {
+					t.Errorf("%s: field %s has no source column", l.Name, f)
+				}
+			}
+		}
+	}
+
+	if m := all[OpenGreenspace].Layers[0].Map; m["FUNCTION"] != "function" || m[fieldName1] != "distinctive_name_1" {
+		t.Errorf("site columns read from %v", m)
 	}
 }
