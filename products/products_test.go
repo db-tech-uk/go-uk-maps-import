@@ -300,7 +300,7 @@ func TestGreenspaceAndBuiltUpAreas(t *testing.T) {
 			OpenGreenspace, "OpenGreenspace",
 			map[string]Storage{"opengreenspace_site": Lines, "opengreenspace_site_polygon": Areas, "opengreenspace_access_point": Whole},
 			map[string]string{"opengreenspace_site": "greenspace_site", "opengreenspace_site_polygon": "greenspace_site", "opengreenspace_access_point": "access_point"},
-			map[string][]string{"opengreenspace_site": {"FUNCTION", fieldName1}, "opengreenspace_site_polygon": {"FUNCTION", fieldName1}, "opengreenspace_access_point": {"ACCESS_TYPE", "SITE"}},
+			map[string][]string{"opengreenspace_site": {"SITE_FUNCTION", fieldName1}, "opengreenspace_site_polygon": {"SITE_FUNCTION", fieldName1}, "opengreenspace_access_point": {"ACCESS_TYPE", "SITE"}},
 		},
 		{
 			BuiltUpAreas, "BuiltUpAreas",
@@ -345,7 +345,24 @@ func TestGreenspaceAndBuiltUpAreas(t *testing.T) {
 		}
 	}
 
-	if m := all[OpenGreenspace].Layers[0].Map; m["FUNCTION"] != "function" || m[fieldName1] != "distinctive_name_1" {
+	if m := all[OpenGreenspace].Layers[0].Map; m["SITE_FUNCTION"] != "function" || m[fieldName1] != "distinctive_name_1" {
 		t.Errorf("site columns read from %v", m)
+	}
+}
+
+// No column is named after a word MySQL takes as a keyword in INSERT and
+// SELECT column lists, as FUNCTION is: the importer and the tile server name
+// columns unquoted.
+func TestNoKeywordColumns(t *testing.T) {
+	keywords := map[string]bool{"FUNCTION": true, "ORDER": true, "GROUP": true, "KEY": true, "RANGE": true, "CONDITION": true, "TABLE": true, "INDEX": true}
+
+	for _, p := range all {
+		for _, l := range p.Layers {
+			for _, c := range l.Columns() {
+				if keywords[c] {
+					t.Errorf("%s: column %s is a MySQL keyword", l.Name, c)
+				}
+			}
+		}
 	}
 }

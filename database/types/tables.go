@@ -42,9 +42,9 @@ var FieldTypes = map[string]string{
 	"LEVEL":  "smallint DEFAULT NULL",
 
 	// Open Greenspace (NAME1 is shared)
-	"FUNCTION":    "varchar(50) DEFAULT NULL",
-	"ACCESS_TYPE": "varchar(30) DEFAULT NULL",
-	"SITE":        "varchar(36) DEFAULT NULL",
+	"SITE_FUNCTION": "varchar(50) DEFAULT NULL",
+	"ACCESS_TYPE":   "varchar(30) DEFAULT NULL",
+	"SITE":          "varchar(36) DEFAULT NULL",
 
 	// Open Built Up Areas (NAME1 is shared)
 	"AREA_HA": "double precision DEFAULT NULL",
