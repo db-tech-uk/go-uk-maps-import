@@ -461,17 +461,19 @@ func columnMap(fields []string, m map[string]string) map[string]string {
 //   - access_point: points, id, access_type (Pedestrian, Motor Vehicle And
 //     Pedestrian, Motor Vehicle) and ref_to_greenspace_site.
 //
-// Sites are stored as outlines and filled pieces (see areaLayers), entrances
-// whole.
+// Sites are stored as outlines and filled pieces (see areaLayers), with their
+// function as SITE_FUNCTION, entrances whole.
 func openGreenspaceLayers() []Layer {
 	const (
-		function   = "FUNCTION"
+		// SITE_FUNCTION, not FUNCTION: MySQL takes FUNCTION as a keyword in
+		// INSERT and SELECT column lists
+		function   = "SITE_FUNCTION"
 		accessType = "ACCESS_TYPE"
 		site       = "SITE"
 	)
 
 	layers := areaLayers(OpenGreenspace+"_site", "greenspace_site", "id",
-		[]string{function, fieldName1}, map[string]string{fieldName1: "distinctive_name_1"})
+		[]string{function, fieldName1}, map[string]string{function: "function", fieldName1: "distinctive_name_1"})
 
 	return append(layers, Layer{
 		Name:    OpenGreenspace + "_access_point",
