@@ -491,10 +491,32 @@ func openGreenspaceLayers() []Layer {
 // name1_text, name2_text, areahectares), stored as outlines and filled pieces
 // (see areaLayers). Its two other tables, the built-up and non-built-up
 // extents within each area, are not imported.
+//
+// A second copy, _low, kept in 100 km squares (Coarse) and simplified to
+// lowBuiltUpSimplify metres, is drawn when zoomed out (web zooms 8 to 10),
+// where a tile covering 150 km would otherwise read every 10 km piece of
+// every area in full detail. Each area is simplified before it is clipped,
+// so its pieces still meet exactly.
 func builtUpAreasLayers() []Layer {
-	return areaLayers(BuiltUpAreas+"_built_up_area", "os_open_built_up_areas", "gsscode",
-		[]string{fieldName1, "AREA_HA"}, map[string]string{fieldName1: "name1_text", "AREA_HA": "areahectares"})
+	const name, table, id = BuiltUpAreas + "_built_up_area", "os_open_built_up_areas", "gsscode"
+
+	fields := []string{fieldName1, "AREA_HA"}
+	m := map[string]string{fieldName1: "name1_text", "AREA_HA": "areahectares"}
+
+	layers := areaLayers(name, table, id, fields, m)
+
+	for _, l := range areaLayers(name+"_low", table, id, fields, m) {
+		l.Coarse, l.Simplify = true, lowBuiltUpSimplify
+		layers = append(layers, l)
+	}
+
+	return layers
 }
+
+// lowBuiltUpSimplify is the low built-up areas' tolerance, in metres: under
+// half a pixel at web zoom 10 @2x (about 45 m a pixel), the deepest zoom they
+// are drawn at.
+const lowBuiltUpSimplify = 20
 
 // IDs is every product id, sorted.
 func IDs() []string {

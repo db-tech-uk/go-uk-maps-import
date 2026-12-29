@@ -304,9 +304,18 @@ func TestGreenspaceAndBuiltUpAreas(t *testing.T) {
 		},
 		{
 			BuiltUpAreas, "BuiltUpAreas",
-			map[string]Storage{"builtupareas_built_up_area": Lines, "builtupareas_built_up_area_polygon": Areas},
-			map[string]string{"builtupareas_built_up_area": "os_open_built_up_areas", "builtupareas_built_up_area_polygon": "os_open_built_up_areas"},
-			map[string][]string{"builtupareas_built_up_area": {fieldName1, "AREA_HA"}, "builtupareas_built_up_area_polygon": {fieldName1, "AREA_HA"}},
+			map[string]Storage{
+				"builtupareas_built_up_area": Lines, "builtupareas_built_up_area_polygon": Areas,
+				"builtupareas_built_up_area_low": Lines, "builtupareas_built_up_area_low_polygon": Areas,
+			},
+			map[string]string{
+				"builtupareas_built_up_area": "os_open_built_up_areas", "builtupareas_built_up_area_polygon": "os_open_built_up_areas",
+				"builtupareas_built_up_area_low": "os_open_built_up_areas", "builtupareas_built_up_area_low_polygon": "os_open_built_up_areas",
+			},
+			map[string][]string{
+				"builtupareas_built_up_area": {fieldName1, "AREA_HA"}, "builtupareas_built_up_area_polygon": {fieldName1, "AREA_HA"},
+				"builtupareas_built_up_area_low": {fieldName1, "AREA_HA"}, "builtupareas_built_up_area_low_polygon": {fieldName1, "AREA_HA"},
+			},
 		},
 	} {
 		p, ok := Get(tt.id)
@@ -329,8 +338,11 @@ func TestGreenspaceAndBuiltUpAreas(t *testing.T) {
 				continue
 			}
 
-			if l.Storage != want || l.Table != tt.table[l.Name] || l.Source != "*.gpkg" || l.Coarse {
-				t.Errorf("%s: storage %v table %q source %q coarse %v, want %v from %q in the GeoPackage", l.Name, l.Storage, l.Table, l.Source, l.Coarse, want, tt.table[l.Name])
+			// only the zoomed-out copies are kept in 100 km squares, simplified
+			low := strings.Contains(l.Name, "_low")
+			if l.Storage != want || l.Table != tt.table[l.Name] || l.Source != "*.gpkg" || l.Coarse != low || (l.Simplify > 0) != low {
+				t.Errorf("%s: storage %v table %q source %q coarse %v simplify %v, want %v from %q in the GeoPackage, coarse and simplified only if low",
+					l.Name, l.Storage, l.Table, l.Source, l.Coarse, l.Simplify, want, tt.table[l.Name])
 			}
 
 			if !slices.Equal(l.Fields, tt.fields[l.Name]) {
