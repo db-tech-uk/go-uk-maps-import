@@ -175,5 +175,10 @@ func (e PgSQL) GetTableSQL(fullTableName, tableParams string, fields []string) (
 	indexName := strings.ReplaceAll(fullTableName, ".", "_") + "_ogc_geom_gist"
 	tableSQL += fmt.Sprintf(" CREATE INDEX IF NOT EXISTS %s ON %s USING GIST (ogc_geom);", indexName, fullTableName)
 
+	for _, ix := range types.TableIndexes(fields) {
+		name := strings.ReplaceAll(fullTableName, ".", "_") + "_" + ix.Name
+		tableSQL += fmt.Sprintf(" CREATE INDEX IF NOT EXISTS %s ON %s (%s);", name, fullTableName, strings.Join(ix.Fields, ", "))
+	}
+
 	return tableSQL, nil
 }

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/db-tech-uk/go-logger/logger"
-	"github.com/db-tech-uk/go-nationalgrid"
 	"github.com/db-tech-uk/go-progress/progress"
 	"github.com/db-tech-uk/go-utils/fileutils"
 	_ "github.com/go-sql-driver/mysql"
@@ -127,7 +126,7 @@ func (e SQLite) CreateTables() error {
 	funcName := "sqlite.CreateTables"
 	jobName := "Creating SQLite Tables"
 
-	magnitude := len(types.Active) * len(nationalgrid.NationalGridSquares)
+	magnitude := types.TableCount()
 
 	// Create Tables Job
 	var job progress.ProgressJob = &CreateTablesJob{}
@@ -220,6 +219,10 @@ func (e SQLite) GetTableSQL(fullTableName, tableParams string, fields []string) 
 	}
 
 	tableSQL += fmt.Sprintf("`ogc_geom` geometry DEFAULT NULL, PRIMARY KEY (`ID`, `GRIDREF`))%v;", tableParams)
+
+	for _, ix := range types.TableIndexes(fields) {
+		tableSQL += fmt.Sprintf(" CREATE INDEX IF NOT EXISTS `%s_%s` ON %s (`%s`);", fullTableName, ix.Name, fullTableName, strings.Join(ix.Fields, "`, `"))
+	}
 
 	return tableSQL, nil
 }

@@ -32,6 +32,13 @@ const (
 	// area, and large areas, such as land, are not copied into every
 	// sub-square their bounding box touches.
 	Areas
+	// Single stores each feature once, whole, in the layer's one table
+	// (types.SingleSquare), not in a table per square: for a search index,
+	// read without regard to place.
+	Single
+	// Words stores, in the layer's one table, a row per word a feature is
+	// found by (see WordRows): a search index's words.
+	Words
 )
 
 // WholeSquare is the GRIDREF of a row that covers its whole 100 km square,
@@ -129,6 +136,7 @@ const (
 
 	OpenGreenspace = "opengreenspace"
 	BuiltUpAreas   = "builtupareas"
+	OpenNames      = "opennames"
 )
 
 // Download formats and source fields named more than once.
@@ -194,6 +202,11 @@ var all = map[string]Product{
 		ID: BuiltUpAreas, Name: "OS Open Built Up Areas",
 		Download: Download{Product: "BuiltUpAreas", Format: formatGeoPackage, Area: "GB"},
 		Layers:   builtUpAreasLayers(),
+	},
+	OpenNames: {
+		ID: OpenNames, Name: "OS Open Names",
+		Download: Download{Product: "OpenNames", Format: formatGeoPackage, Area: "GB"},
+		Layers:   openNamesLayers(),
 	},
 }
 
@@ -579,6 +592,23 @@ func LayerTypes(ps []Product) types.LayerTypes {
 	}
 
 	return lt
+}
+
+// SingleLayers is the products' layers stored in a single table (Single and
+// Words storage), as the database engines need to know (see
+// types.SetSingle).
+func SingleLayers(ps []Product) []string {
+	var out []string
+
+	for _, p := range ps {
+		for _, l := range p.Layers {
+			if l.Storage == Single || l.Storage == Words {
+				out = append(out, l.Name)
+			}
+		}
+	}
+
+	return out
 }
 
 // Has says whether ps includes the product with id.

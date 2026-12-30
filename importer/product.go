@@ -18,6 +18,7 @@ import (
 	"github.com/db-tech-uk/shapefile"
 	"github.com/twpayne/go-geos"
 
+	"go-uk-maps-import/database/types"
 	"go-uk-maps-import/geopackage"
 	"go-uk-maps-import/products"
 	"go-uk-maps-import/rates"
@@ -25,6 +26,10 @@ import (
 
 // ErrLayerFile is wrapped by the error for a layer whose shapefile is missing.
 var ErrLayerFile = errors.New("layer shapefile missing")
+
+// ErrStorage is wrapped by the error for a layer stored in a way its source
+// cannot be.
+var ErrStorage = errors.New("storage not possible for this source")
 
 const (
 	// clipMargin enlarges each clipping rectangle, in metres: a line lying
@@ -193,6 +198,8 @@ func importLayerFile(config Config, l products.Layer, path string, rows map[stri
 			made = addLineRows(key, l.Name, row, g, l.Coarse)
 		case products.Areas:
 			made = addAreaRows(key, l.Name, row, g, l.Coarse)
+		case products.Single, products.Words:
+			return n, fmt.Errorf("%w: %v is a search index, read from a GeoPackage", ErrStorage, l.Name)
 		}
 
 		for sq, c := range made {
@@ -246,6 +253,30 @@ func importGeoPackageLayer(config Config, l products.Layer, path string, rows ma
 		row := layerRow(l, attrs, n)
 		row["ID"] = uniqueID(ids, fmt.Sprint(row["ID"]), n)
 
+		// a search index's rows need no geometry work: the feature's point
+		// is stored as it is
+		switch l.Storage {
+		case products.Single:
+			products.NameRow(row)
+			rows[types.SingleSquare] += addSingleRows(key, l.Name, []insert{row}, wkb)
+			n++
+
+			return flushEvery(config, key, n)
+		case products.Words:
+			var words []insert
+			for i, w := range products.WordRows(fmt.Sprint(row["ID"]), attrs) {
+				r := insert(w)
+				r["ID"] = fmt.Sprintf("%v.%d", row["ID"], i)
+				words = append(words, r)
+			}
+
+			rows[types.SingleSquare] += addSingleRows(key, l.Name, words, wkb)
+			n++
+
+			return flushEvery(config, key, n)
+		case products.Whole, products.Lines, products.Polygons, products.Areas:
+		}
+
 		g, err := ctx.NewGeomFromWKB(wkb)
 		if err != nil {
 			return fmt.Errorf("%v feature %d: %w", l.Table, n+1, err)
@@ -277,6 +308,7 @@ func importGeoPackageLayer(config Config, l products.Layer, path string, rows ma
 			made = addLineRows(key, l.Name, row, g, l.Coarse)
 		case products.Areas:
 			made = addAreaRows(key, l.Name, row, g, l.Coarse)
+		case products.Single, products.Words: // stored above
 		}
 
 		for sq, c := range made {
@@ -300,6 +332,32 @@ func importGeoPackageLayer(config Config, l products.Layer, path string, rows ma
 	runInserts(config.DB.StorageEngine, key)
 
 	return n, nil
+}
+
+// flushEvery runs the batched inserts every chunkSize features.
+func flushEvery(config Config, key string, n int) error {
+	if n%chunkSize == 0 {
+		runInserts(config.DB.StorageEngine, key)
+	}
+
+	return nil
+}
+
+// addSingleRows stores rows in a layer's one table (types.SingleSquare), each
+// with the feature's point as its geometry.
+func addSingleRows(key, layer string, rows []insert, wkb []byte) int {
+	batch := loadBatchInserts(key)
+	k := layer + "." + strings.ToLower(types.SingleSquare)
+
+	for _, r := range rows {
+		r["GRIDREF"] = products.WholeSquare
+		r["ogc_geom"] = wkb
+		batch[k] = append(batch[k], r)
+	}
+
+	saveBatchInserts(key, batch)
+
+	return len(rows)
 }
 
 // dissolveGroup is the pieces, in one 100 km square, of the features with

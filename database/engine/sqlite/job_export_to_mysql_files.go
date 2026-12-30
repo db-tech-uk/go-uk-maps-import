@@ -8,7 +8,6 @@ import (
 
 	"github.com/db-tech-uk/csync/mutex"
 	"github.com/db-tech-uk/go-logger/logger"
-	"github.com/db-tech-uk/go-nationalgrid"
 	"github.com/db-tech-uk/go-progress/progress"
 
 	"go-uk-maps-import/database/types"
@@ -50,7 +49,7 @@ func (j *ExportToMySQLFilesJob) Run(job *progress.Job, input interface{}) (inter
 				fmt.Sprintf("Writing files for %v\n", layerType),
 			)
 
-			for square := range nationalgrid.NationalGridSquares {
+			for _, square := range types.Squares(layerType) {
 				tableName := strings.ToLower(square)
 
 				// Only do the queries if we're going to log the result

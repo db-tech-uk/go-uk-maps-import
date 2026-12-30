@@ -111,7 +111,7 @@ func TestBoundaryLine(t *testing.T) {
 			lines++
 		case Polygons:
 			polygons++
-		case Whole, Areas:
+		case Whole, Areas, Single, Words:
 			t.Errorf("%s is stored as %v, not as Boundary-Line's outlines and polygons", l.Name, l.Storage)
 		}
 	}
@@ -366,7 +366,7 @@ func TestGreenspaceAndBuiltUpAreas(t *testing.T) {
 // SELECT column lists, as FUNCTION is: the importer and the tile server name
 // columns unquoted.
 func TestNoKeywordColumns(t *testing.T) {
-	keywords := map[string]bool{"FUNCTION": true, "ORDER": true, "GROUP": true, "KEY": true, "RANGE": true, "CONDITION": true, "TABLE": true, "INDEX": true}
+	keywords := map[string]bool{"FUNCTION": true, "RANK": true, "ORDER": true, "GROUP": true, "KEY": true, "RANGE": true, "CONDITION": true, "TABLE": true, "INDEX": true}
 
 	for _, p := range all {
 		for _, l := range p.Layers {
