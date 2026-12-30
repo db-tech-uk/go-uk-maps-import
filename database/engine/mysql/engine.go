@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/db-tech-uk/go-logger/logger"
@@ -169,9 +170,14 @@ func (e MySQL) GetTableSQL(fullTableName, tableParams string, fields []string) (
 
 	// NOT NULL + SRID are both required for MySQL to use the SPATIAL index;
 	// inserts must tag geometries with the same SRID (see types.GeomFromWKBSQL).
+	indexes := ""
+	for _, ix := range types.TableIndexes(fields) {
+		indexes += fmt.Sprintf(", INDEX `%s` (`%s`)", ix.Name, strings.Join(ix.Fields, "`, `"))
+	}
+
 	tableSQL += fmt.Sprintf("`ogc_geom` geometry NOT NULL SRID %d, "+
 		"PRIMARY KEY (`ID`, `GRIDREF`), "+
-		"SPATIAL INDEX `ogc_geom_sidx` (`ogc_geom`))%v;", types.SRID, tableParams)
+		"SPATIAL INDEX `ogc_geom_sidx` (`ogc_geom`)%s)%v;", types.SRID, indexes, tableParams)
 
 	return tableSQL, nil
 }

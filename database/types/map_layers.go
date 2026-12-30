@@ -2,6 +2,8 @@ package types
 
 import (
 	"sort"
+
+	"github.com/db-tech-uk/go-nationalgrid"
 )
 
 type LayerType []string
@@ -53,4 +55,47 @@ var Active = MapLayers
 // SetActive sets the layers the database engines work on.
 func SetActive(layers LayerTypes) {
 	Active = layers
+}
+
+// SingleSquare names the one table of a layer stored whole in a single
+// table, rather than a table per 100 km square: a search index, read without
+// regard to place (see SetSingle).
+const SingleSquare = "GB"
+
+// single is the layers stored in a single table.
+var single = map[string]bool{}
+
+// SetSingle sets the layers stored in a single table, SingleSquare.
+func SetSingle(layers []string) {
+	single = map[string]bool{}
+	for _, l := range layers {
+		single[l] = true
+	}
+}
+
+// Squares is the squares a layer has a table for, in order: SingleSquare for
+// a single table layer, otherwise every 100 km square.
+func Squares(layer string) []string {
+	if single[layer] {
+		return []string{SingleSquare}
+	}
+
+	squares := make([]string, 0, len(nationalgrid.NationalGridSquares))
+	for sq := range nationalgrid.NationalGridSquares {
+		squares = append(squares, sq)
+	}
+
+	sort.Strings(squares)
+
+	return squares
+}
+
+// TableCount is the number of tables of the active layers.
+func TableCount() int {
+	n := 0
+	for l := range Active {
+		n += len(Squares(l))
+	}
+
+	return n
 }

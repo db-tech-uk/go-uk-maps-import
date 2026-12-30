@@ -152,6 +152,7 @@ func main() {
 
 	// the database engines create, clear and count these layers alone
 	types.SetActive(products.LayerTypes(chosen))
+	types.SetSingle(products.SingleLayers(chosen))
 
 	if isFlagPassed("dbengine") {
 		dbengine = &dbe
@@ -349,6 +350,7 @@ func main() {
 		// rows per product, counting each product's layers alone
 		for _, p := range chosen {
 			types.SetActive(products.LayerTypes([]products.Product{p}))
+			types.SetSingle(products.SingleLayers([]products.Product{p}))
 
 			tableCounts, err := database.GetTableCounts(appConfig.ImporterConfig.DB.StorageEngine)
 			if err != nil {

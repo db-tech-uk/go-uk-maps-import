@@ -6,7 +6,6 @@ import (
 
 	"github.com/db-tech-uk/csync/waitgroup"
 	"github.com/db-tech-uk/go-logger/logger"
-	"github.com/db-tech-uk/go-nationalgrid"
 	"github.com/db-tech-uk/go-progress/progress"
 
 	"go-uk-maps-import/database/engine"
@@ -16,9 +15,9 @@ import (
 type TableCountsJob struct{}
 
 func (j *TableCountsJob) Setup(jobName string, input interface{}) (*progress.Job, error) {
-	tasks := make([]*progress.Task, 0, len(types.Active)*len(nationalgrid.NationalGridSquares))
+	tasks := make([]*progress.Task, 0, types.TableCount())
 	for _, layerType := range types.Active.Ordered() {
-		for square := range nationalgrid.NationalGridSquares {
+		for _, square := range types.Squares(layerType) {
 			tasks = append(tasks, &progress.Task{
 				ID:        fmt.Sprintf("%v_%v", layerType, square),
 				Magnitude: 1,
@@ -40,7 +39,7 @@ func (j *TableCountsJob) Run(job *progress.Job, input interface{}) (interface{},
 
 		// Do the work
 		for _, layerType := range types.Active.Ordered() {
-			for square := range nationalgrid.NationalGridSquares {
+			for _, square := range types.Squares(layerType) {
 				task, _ := job.GetTask(fmt.Sprintf("%v_%v", layerType, square))
 				task.Start()
 

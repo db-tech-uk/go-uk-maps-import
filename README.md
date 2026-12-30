@@ -24,6 +24,8 @@ go build go-uk-maps-import.go
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -countsonly -products district,boundaryline,openrivers
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products openmaplocal
 ./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products zoomstack
+./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products opengreenspace,builtupareas
+./go-uk-maps-import -v -dbengine mysql -dbport 3308 -download -products opennames
 ```
 
 ### Products
@@ -40,6 +42,7 @@ importer works on District alone, as it always has.
 | `zoomstack` | Open Zoomstack, one GeoPackage for GB | `zoomstack_<table>[_part]`: its 21 tables, read from the GeoPackage, split by the zooms OS's Road style draws their classes at (see below) |
 | `opengreenspace` | Open Greenspace, one GeoPackage for GB | `opengreenspace_site`: sites' outlines clipped to 10 km squares, and `opengreenspace_site_polygon`: sites clipped to 10 km squares as filled pieces, each with its function (as `SITE_FUNCTION`, since MySQL will not take `FUNCTION` as a column name) and first name; `opengreenspace_access_point`: entrances, with their access type and site |
 | `builtupareas` | Open Built Up Areas, one GeoPackage for GB | `builtupareas_built_up_area` and `builtupareas_built_up_area_polygon`: the official built-up areas' outlines and filled pieces, as Greenspace's sites, with name and area in hectares; `builtupareas_built_up_area_low[_polygon]`: the same in 100 km squares, simplified to 20 m, for zooms 8 to 10 |
+| `opennames` | Open Names, one GeoPackage for GB | a search index of places, roads and stations, each a single table (`gb`) rather than one per square: `opennames_name` (a row per feature: names, normal form, local type, rank class, place, district, county, box, its point as geometry) and `opennames_word` (a row per word each is found by, indexed for prefix lookups) |
 
 OpenMap Local is about 19 GB for Great Britain, as measured by a test import
 of two squares. Each of its layers is imported from that layer's file in
@@ -66,6 +69,16 @@ An unknown product stops the importer before it changes anything.
   stored as lines alone.
 - **Row counts.** `-countsonly` reports rows per product, and needs no data
   folder.
+- **Open Names** keeps cities, towns, villages, hamlets, other settlements,
+  suburbs, named and numbered roads (with their sections, one per place a
+  road passes through, which is how most A and B roads are given) and
+  railway stations: about 1.04 million of its 3.05 million features.
+  Postcodes and natural features are left out. Names are found by their
+  words and their place's, district's and county's, normalised (lower case,
+  accents folded, apostrophes dropped, split at other punctuation), so the
+  tile server matches typed words by prefix. The words table has about 5.2
+  million rows, indexed by `(IN_NAME, NAME_RANK, WORD)` and
+  `(NAME_ID, WORD)`. An import took about 12 minutes into MySQL here.
 - **Greenspace and Built Up Areas** are read straight from their GeoPackages.
   Each area is stored twice, as Boundary-Line's are: outlines, so the tile
   server draws edges without lines along the squares' cuts, and filled

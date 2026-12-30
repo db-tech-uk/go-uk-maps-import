@@ -7,7 +7,6 @@ import (
 
 	"github.com/db-tech-uk/csync/mutex"
 	"github.com/db-tech-uk/go-logger/logger"
-	"github.com/db-tech-uk/go-nationalgrid"
 	"github.com/db-tech-uk/go-progress/progress"
 
 	"go-uk-maps-import/database/types"
@@ -16,9 +15,9 @@ import (
 type CreateTablesJob struct{}
 
 func (j *CreateTablesJob) Setup(jobName string, input interface{}) (*progress.Job, error) {
-	tasks := make([]*progress.Task, 0, len(types.Active)*len(nationalgrid.NationalGridSquares))
+	tasks := make([]*progress.Task, 0, types.TableCount())
 	for _, layerType := range types.Active.Ordered() {
-		for square := range nationalgrid.NationalGridSquares {
+		for _, square := range types.Squares(layerType) {
 			tasks = append(tasks, &progress.Task{
 				ID:        fmt.Sprintf("%v_%v", layerType, square),
 				Magnitude: 1,
@@ -40,7 +39,7 @@ func (j *CreateTablesJob) Run(job *progress.Job, input interface{}) (interface{}
 	for _, layerType := range types.Active.Ordered() {
 		fields := types.Active[layerType]
 
-		for square := range nationalgrid.NationalGridSquares {
+		for _, square := range types.Squares(layerType) {
 			task, err := job.GetTask(fmt.Sprintf("%v_%v", layerType, square))
 			if err != nil {
 				return struct{}{}, err
