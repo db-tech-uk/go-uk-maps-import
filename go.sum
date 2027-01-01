@@ -74,8 +74,8 @@ github.com/stretchr/testify v1.2.2 h1:bSDNvY7ZPG5RlJ8otE/7V6gMiyenm9RtJ7IUVIAoJ1
 github.com/stretchr/testify v1.2.2/go.mod h1:a8OnRcib4nhh0OaRAV+Yts87kKdq0PP7pXfy6kDkUVs=
 github.com/twpayne/go-geom v1.7.0 h1:zMHTHNlenoHAc2ZSiHFh7SMoG0Wdw8gF0orBnrBhfjE=
 github.com/twpayne/go-geom v1.7.0/go.mod h1:y9Q2YcKKaC2PHXwtRvwEunOPx5Oa+U8aAxPmFvscROk=
-github.com/twpayne/go-geos v0.23.0 h1:xz5IqlNFjS5pwOMrrfV3lwQ9vomM5G0XNtZxVjaVsSQ=
-github.com/twpayne/go-geos v0.23.0/go.mod h1:SCQIRX7YfbmGkF7lnXi04s0bmohJB+JzwNPGtUvNQWQ=
+github.com/twpayne/go-geos v0.24.0 h1:31Z7wpTpuQYx1hudc3dDGtuUGVwT/gG2jaorzdVnc9M=
+github.com/twpayne/go-geos v0.24.0/go.mod h1:47I6+MmNud6d3IbGhylfPzEvB98ObOjR4LmiDxPg3CU=
 github.com/wroge/wgs84 v1.1.7 h1:8WVUUrpjysYxrn0ssWX7z90SOUKCuHt9NQ5tg9ovjIY=
 github.com/wroge/wgs84 v1.1.7/go.mod h1:mc1F8ubW03DO4zaf/006cmhaiMlfvbKmqVAcPuAtsNA=
 golang.org/x/image v0.48.0 h1:1AvuPcuoOTJpA7s4VZ5umrb90T3So0rkB/bSGmxkxik=

@@ -21,7 +21,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
 	github.com/schollz/sqlite3dump v1.3.1
-	github.com/twpayne/go-geos v0.23.0
+	github.com/twpayne/go-geos v0.24.0
 	golang.org/x/text v0.44.0
 )
 
